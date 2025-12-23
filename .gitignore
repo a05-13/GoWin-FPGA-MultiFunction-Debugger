@@ -1,0 +1,8 @@
+#QT构建文件
+build*/
+*.pro.user
+
+# 编译输出
+*.o
+*.exe
+*.dll
