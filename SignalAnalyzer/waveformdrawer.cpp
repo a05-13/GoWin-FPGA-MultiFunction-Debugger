@@ -31,7 +31,7 @@ class SimpleCanvas : public QWidget
 public:
     enum CurveMode {
         Smooth,     // 平滑曲线模式
-        Polyline    // 折线模式
+        Polyline
     };
 
     explicit SimpleCanvas(QWidget *parent = nullptr) : QWidget(parent) {
