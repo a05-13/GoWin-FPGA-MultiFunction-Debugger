@@ -13,6 +13,7 @@ set(Qt6_DIR "D:/SoftWare/QT/6.9.3/mingw_64/lib/cmake/Qt6")
 # 查找Qt6
 find_package(Qt6 REQUIRED COMPONENTS Core Widgets Network SerialPort Sql)
 
+
 # 直接使用相对路径，不分子目录
 set(SOURCES
     main.cpp
@@ -50,4 +51,12 @@ target_link_libraries(SignalAnalyzer
 
 if(WIN32)
     target_link_libraries(SignalAnalyzer setupapi)
+    set(MARIADB_DIR "C:/Program Files/MariaDB 12.1")
+    # 包含目录
+    include_directories(${MARIADB_DIR}/include)
+    # 链接库
+    target_link_libraries(SignalAnalyzer
+        ${MARIADB_DIR}/lib/libmariadb.lib)
+        # 或 ${MARIADB_DIR}/lib/libmysql.lib
+
 endif()
