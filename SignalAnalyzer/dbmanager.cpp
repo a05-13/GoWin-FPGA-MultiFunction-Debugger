@@ -109,6 +109,21 @@ int DBManager::saveWaveformRecord(const QJsonObject& record)
         return -1;
     }
 
+    QString filePath = record.value("file_path").toString();
+
+    // 1. 先检查 file_path 是否已存在
+    QSqlQuery checkQuery(m_db);
+    checkQuery.prepare("SELECT id FROM waveform_records WHERE file_path = ?");
+    checkQuery.addBindValue(filePath);
+
+    if (checkQuery.exec() && checkQuery.next()) {
+        // 文件已存在，返回现有ID
+        int existingId = checkQuery.value(0).toInt();
+        qDebug() << "⚠️ 文件已存在，返回现有ID:" << existingId;
+        return existingId;
+    }
+
+    // 2. 如果不存在，插入新记录
     QSqlQuery query(m_db);
     query.prepare(
         "INSERT INTO waveform_records "
@@ -116,13 +131,13 @@ int DBManager::saveWaveformRecord(const QJsonObject& record)
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         );
 
-    // 🔴 修复：正确获取JSON值
+    // 🔴 使用您现有的安全获取JSON值的方法
     query.addBindValue(record.value("name").toString());
 
     QJsonValue descVal = record.value("description");
     query.addBindValue(descVal.isUndefined() ? "" : descVal.toString());
 
-    query.addBindValue(record.value("file_path").toString());
+    query.addBindValue(filePath);
 
     QJsonValue hashVal = record.value("file_hash");
     query.addBindValue(hashVal.isUndefined() ? "" : hashVal.toString());
@@ -282,17 +297,23 @@ bool DBManager::deleteWaveformRecord(int id, bool softDelete)
 int DBManager::getTotalCount() const
 {
     if (!m_db.isOpen()) {
-        return -1;
+        qWarning() << "数据库未连接";
+        return 0;  // 返回0而不是-1
     }
 
     QSqlQuery query(m_db);
-    query.prepare("SELECT COUNT(*) FROM waveform_records WHERE is_deleted = FALSE");
-
-    if (!query.exec() || !query.next()) {
-        return -1;
+    if (!query.exec("SELECT COUNT(*) FROM waveform_records")) {
+        qWarning() << "查询总数失败:" << query.lastError();
+        return 0;
     }
 
-    return query.value(0).toInt();
+    if (query.next()) {
+        int count = query.value(0).toInt();
+        qDebug() << "总记录数查询结果:" << count;
+        return count;
+    }
+
+    return 0;
 }
 
 QJsonObject DBManager::getStatistics() const
