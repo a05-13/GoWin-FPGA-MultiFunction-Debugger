@@ -6,8 +6,12 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
+#强制使用QT6.9.3而不是6.9.2（自动搜索常常会搜索到这里）
+#set(CMAKE_PREFIX_PATH "D:/SoftWare/QT/6.9.3/mingw_64/lib/cmake")
+
+set(Qt6_DIR "D:/SoftWare/QT/6.9.3/mingw_64/lib/cmake/Qt6")
 # 查找Qt6
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets Network SerialPort)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets Network SerialPort Sql)
 
 # 直接使用相对路径，不分子目录
 set(SOURCES
@@ -16,6 +20,8 @@ set(SOURCES
     waveformdrawer.cpp
     udpanalyzer.cpp
     serialanalyzer.cpp
+    dbmanager.cpp
+    waveformmanager.cpp
 )
 
 set(HEADERS
@@ -23,6 +29,8 @@ set(HEADERS
     waveformdrawer.h
     udpanalyzer.h
     serialanalyzer.h
+    dbmanager.h
+    waveformmanager.h
 )
 
 set(FORMS
@@ -37,6 +45,7 @@ target_link_libraries(SignalAnalyzer
     Qt6::Widgets
     Qt6::Network
     Qt6::SerialPort
+    Qt6::Sql
 )
 
 if(WIN32)
