@@ -5,7 +5,12 @@
 #include <QLabel>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QTableView>
+#include <QSqlTableModel>
 
+QT_BEGIN_NAMESPACE
+namespace Ui { class MainWindow; }
+QT_END_NAMESPACE
 
 // 前向声明（避免头文件包含循环）
 class WaveformDrawer;
@@ -32,6 +37,8 @@ private slots:
     void onWaveformDataGenerated(const QVector<int>& data, int bitWidth);
     void onUDPSignalReceived(const QByteArray& data);
     void onSerialDataReceived(const QByteArray& data);
+    void onViewDatabaseButton_clicked();
+    void refreshTableView();
 
 private:
     void setupUI();
@@ -48,6 +55,10 @@ private:
     WaveformDrawer *m_waveformDrawer;
     UDPAnalyzer *m_udpAnalyzer;
     SerialAnalyzer *m_serialAnalyzer;
+    QTableView *m_tableView;
+    QSqlTableModel *m_tableModel;
+    void setupDatabaseView();
+    void createDatabaseView();
 };
 
 #endif // MAINWINDOW_H

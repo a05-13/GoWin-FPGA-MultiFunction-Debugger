@@ -15,8 +15,7 @@ class DBManager : public QObject
 public:
     static DBManager* instance();
 
-    bool connectToDatabase(const QString& host, const QString& dbName,
-                           const QString& user, const QString& password);
+    bool connectToDatabase();
 
     // 波形记录操作
     int saveWaveformRecord(const QJsonObject& record);

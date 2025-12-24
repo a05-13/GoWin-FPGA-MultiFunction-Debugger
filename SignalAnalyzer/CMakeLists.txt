@@ -51,12 +51,12 @@ target_link_libraries(SignalAnalyzer
 
 if(WIN32)
     target_link_libraries(SignalAnalyzer setupapi)
-    set(MARIADB_DIR "C:/Program Files/MariaDB 12.1")
-    # 包含目录
-    include_directories(${MARIADB_DIR}/include)
-    # 链接库
-    target_link_libraries(SignalAnalyzer
-        ${MARIADB_DIR}/lib/libmariadb.lib)
-        # 或 ${MARIADB_DIR}/lib/libmysql.lib
+  #  set(MARIADB_DIR "C:/Program Files/MariaDB 12.1")
+  #  # 包含目录
+  #  include_directories(${MARIADB_DIR}/include)
+  #  # 链接库
+  #  target_link_libraries(SignalAnalyzer
+  #      ${MARIADB_DIR}/lib/libmariadb.lib)
+  #      # 或 ${MARIADB_DIR}/lib/libmysql.lib
 
 endif()

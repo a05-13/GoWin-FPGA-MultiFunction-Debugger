@@ -35,36 +35,11 @@ DBManager* DBManager::instance()
     return m_instance;
 }
 
-bool DBManager::connectToDatabase(const QString& host, const QString& dbName,
-                                  const QString& user, const QString& password)
+bool DBManager::connectToDatabase()
 {
-    qDebug() << "正在连接数据库..."
-             << "主机:" << host
-             << "数据库:" << dbName
-             << "用户:" << user;
-
-    // 检查驱动是否可用
-    if (!QSqlDatabase::isDriverAvailable("QMYSQL")) {
-        m_lastError = "QMYSQL驱动不可用！";
-        qCritical() << m_lastError;
-        qDebug() << "可用驱动:" << QSqlDatabase::drivers();
-        return false;
-    }
-
-    // 如果已有连接，先关闭
-    if (m_db.isOpen()) {
-        m_db.close();
-    }
-
-    // 创建新的数据库连接
-    m_db = QSqlDatabase::addDatabase("QMYSQL");
-    m_db.setHostName(host);
-    m_db.setDatabaseName(dbName);
-    m_db.setUserName(user);
-    m_db.setPassword(password);
-
-    // 设置连接选项
-    m_db.setConnectOptions("MYSQL_OPT_CONNECT_TIMEOUT=5");
+    // 🔴 关键修改：使用SQLite
+    m_db = QSqlDatabase::addDatabase("QSQLITE");
+    m_db.setDatabaseName("signal_analyzer.db");  // 单个文件
 
     if (!m_db.open()) {
         m_lastError = m_db.lastError().text();
@@ -72,12 +47,7 @@ bool DBManager::connectToDatabase(const QString& host, const QString& dbName,
         return false;
     }
 
-    qInfo() << "✅ 数据库连接成功！";
-
-    // 设置字符集
-    QSqlQuery query(m_db);
-    query.exec("SET NAMES 'utf8mb4'");
-    query.exec("SET CHARACTER SET utf8mb4");
+    qInfo() << "✅ SQLite数据库连接成功！";
 
     // 初始化表结构
     if (!initializeTables()) {
@@ -96,26 +66,24 @@ bool DBManager::initializeTables()
         return false;
     }
 
-    QSqlQuery query(m_db);
+    QSqlQuery query;
 
-    // 创建波形记录表（如果不存在）
+    // 🔴 关键修改：使用SQLite的语法
     QString createTable = R"(
         CREATE TABLE IF NOT EXISTS waveform_records (
-            id INT PRIMARY KEY AUTO_INCREMENT,
-            name VARCHAR(255) NOT NULL,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,  -- AUTOINCREMENT (不是 AUTO_INCREMENT)
+            name TEXT NOT NULL,
             description TEXT,
-            file_path VARCHAR(500) NOT NULL,
-            file_hash VARCHAR(64) UNIQUE,
-            point_count INT NOT NULL DEFAULT 0,
-            bit_width INT NOT NULL DEFAULT 16,
-            curve_mode ENUM('smooth', 'polyline') DEFAULT 'smooth',
-            control_points INT NOT NULL DEFAULT 0,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            tags JSON,
-            is_favorite BOOLEAN DEFAULT FALSE,
-            is_deleted BOOLEAN DEFAULT FALSE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            file_path TEXT UNIQUE,
+            file_hash TEXT,
+            point_count INTEGER DEFAULT 0,
+            bit_width INTEGER DEFAULT 16,
+            curve_mode TEXT DEFAULT 'smooth',
+            control_points INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            tags TEXT,
+            is_favorite BOOLEAN DEFAULT FALSE
+        )
     )";
 
     if (!query.exec(createTable)) {

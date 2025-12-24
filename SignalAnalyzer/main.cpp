@@ -1,13 +1,9 @@
 #include "mainwindow.h"
 #include "dbmanager.h"
-
-
 #include <QApplication>
 #include <QLocale>
 #include <QDebug>
-#include <QMessageBox>
 #include <QTranslator>
-#include <QtSerialPort/QSerialPortInfo>
 
 void testDatabaseConnection() {
     qDebug() << "=== 开始数据库连接测试 ===";
@@ -15,13 +11,8 @@ void testDatabaseConnection() {
     // 获取数据库管理器实例
     DBManager* db = DBManager::instance();
 
-    // 连接到数据库（参数根据您的MariaDB设置修改）
-    bool connected = db->connectToDatabase(
-        "localhost",     // 主机名
-        "signal_analyzer", // 数据库名
-        "root",          // 用户名
-        "123512"               // 密码（如果设置了密码，填在这里）
-        );
+    // 🔴 关键修改：使用无参数的连接函数
+    bool connected = db->connectToDatabase();
 
     if (connected) {
         qDebug() << "✅ 数据库连接成功！";
@@ -29,7 +20,7 @@ void testDatabaseConnection() {
         // 测试1：保存一条记录
         QJsonObject testRecord;
         testRecord["name"] = "测试波形";
-        testRecord["file_path"] = "/data/test.wf";
+        testRecord["file_path"] = "data/test.wf";
         testRecord["point_count"] = 256;
         testRecord["bit_width"] = 16;
         testRecord["curve_mode"] = "smooth";
@@ -59,14 +50,6 @@ void testDatabaseConnection() {
 
     } else {
         qDebug() << "❌ 数据库连接失败:" << db->lastError();
-
-        // 显示错误信息
-        QMessageBox::critical(nullptr, "数据库错误",
-                              "无法连接到数据库:\n" + db->lastError() +
-                                  "\n\n请检查:\n"
-                                  "1. MariaDB服务是否运行\n"
-                                  "2. 数据库用户名密码是否正确\n"
-                                  "3. 数据库'signal_analyzer'是否存在");
     }
 
     qDebug() << "=== 数据库测试完成 ===";
@@ -80,7 +63,9 @@ int main(int argc, char *argv[])
     a.setApplicationName("SignalAnalyzer");
     a.setApplicationVersion("1.0.0");
     a.setOrganizationName("FiredCockscomb");
-    a.setWindowIcon(QIcon(":/icons/app_icon.png"));
+
+    // 如果图标不存在，可以注释掉这行
+    // a.setWindowIcon(QIcon(":/icons/app_icon.png"));
 
     QTranslator translator;
     const QStringList uiLanguages = QLocale::system().uiLanguages();
