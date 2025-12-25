@@ -739,3 +739,47 @@ bool WaveformDrawer::saveWaveformToDatabase(const QString& name,
     int recordId = db->saveWaveformRecord(record);
     return (recordId > 0);
 }
+
+
+
+// 在 waveformdrawer.cpp 末尾添加
+bool WaveformDrawer::saveWaveformToFile(const QString& filePath, const QVector<int>& data)
+{
+    if (filePath.isEmpty() || data.isEmpty()) {
+        return false;
+    }
+
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        qWarning() << "无法打开文件:" << filePath << "错误:" << file.errorString();
+        return false;
+    }
+
+    QTextStream out(&file);
+    out.setEncoding(QStringConverter::Utf8);
+
+    // 写入文件头信息
+    out << "# 波形数据文件\n";
+    out << "# 生成时间: " << QDateTime::currentDateTime().toString() << "\n";
+    out << "# 数据点数: " << data.size() << "\n";
+    out << "# 数据格式: 十进制整数\n";
+    out << "=====================\n";
+
+    // 写入数据
+    for (int i = 0; i < data.size(); ++i) {
+        out << data[i];
+        if (i < data.size() - 1) {
+            out << ",";
+        }
+
+        // 每10个数据换行
+        if ((i + 1) % 10 == 0) {
+            out << "\n";
+        }
+    }
+
+    file.close();
+
+    qDebug() << "文件保存成功:" << filePath << "数据点数:" << data.size();
+    return true;
+}

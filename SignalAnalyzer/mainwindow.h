@@ -16,17 +16,11 @@ QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
-// 前向声明（避免头文件包含循环）
+// 前向声明
 class WaveformDrawer;
 class UDPAnalyzer;
 class SerialAnalyzer;
-class QTabWidget;
-
-QT_BEGIN_NAMESPACE
-namespace Ui {
-class MainWindow;
-}
-QT_END_NAMESPACE
+class DatabaseViewer;  // 新增数据库查看器类
 
 class MainWindow : public QMainWindow
 {
@@ -37,23 +31,26 @@ public:
     ~MainWindow();
 
 private slots:
+    // 数据库操作槽函数
     void onAddRecord();
     void onDeleteRecord();
     void onRefreshTable();
     void onSaveChanges();
+    void onViewDatabaseButtonClicked();  // 重命名以保持一致性
+
+    // 标签页和功能模块槽函数
     void onTabChanged(int index);
     void onWaveformDataGenerated(const QVector<int>& data, int bitWidth);
     void onUDPSignalReceived(const QByteArray& data);
     void onSerialDataReceived(const QByteArray& data);
-    void onViewDatabaseButton_clicked();
-    void refreshTableView();
 
 private:
     void setupUI();
     void setupConnections();
-    void setupMenuBar();
-    void setupToolBar();
-    void setupStatusBar();
+    void setupDatabaseView();
+    void createDatabaseView();
+    void addDatabaseActions();
+    void refreshTableView();
 
 private:
     Ui::MainWindow *ui;
@@ -63,11 +60,15 @@ private:
     WaveformDrawer *m_waveformDrawer;
     UDPAnalyzer *m_udpAnalyzer;
     SerialAnalyzer *m_serialAnalyzer;
+    DatabaseViewer *m_databaseViewer;  // 新增数据库查看器
+
+    // 数据库相关成员
     QTableView *m_tableView;
     QSqlTableModel *m_tableModel;
-    void setupDatabaseView();
-    void createDatabaseView();
-    void addDatabaseActions();
+
+    // UI组件
+    QToolBar *m_mainToolBar;
+    QStatusBar *m_statusBar;
 };
 
 #endif // MAINWINDOW_H

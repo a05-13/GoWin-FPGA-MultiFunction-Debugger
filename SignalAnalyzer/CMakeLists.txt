@@ -23,6 +23,7 @@ set(SOURCES
     serialanalyzer.cpp
     dbmanager.cpp
     waveformmanager.cpp
+    databaseviewer.cpp
 )
 
 set(HEADERS
@@ -32,6 +33,7 @@ set(HEADERS
     serialanalyzer.h
     dbmanager.h
     waveformmanager.h
+    databaseviewer.h
 )
 
 set(FORMS

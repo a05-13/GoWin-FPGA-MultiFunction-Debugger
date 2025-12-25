@@ -3,6 +3,7 @@
 #include "waveformdrawer.h"
 #include "udpanalyzer.h"
 #include "serialanalyzer.h"
+#include "databaseviewer.h"
 
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -18,6 +19,7 @@
 #include <QToolBar>
 #include <QAction>
 #include <QFile>
+
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
@@ -25,18 +27,21 @@ MainWindow::MainWindow(QWidget *parent)
     , m_waveformDrawer(new WaveformDrawer(this))
     , m_udpAnalyzer(new UDPAnalyzer(this))
     , m_serialAnalyzer(new SerialAnalyzer(this))
+    , m_databaseViewer(new DatabaseViewer(this))  // 初始化数据库查看器
     , m_tableView(nullptr)
     , m_tableModel(nullptr)
+    , m_mainToolBar(nullptr)
+    , m_statusBar(nullptr)
 {
     ui->setupUi(this);
 
-    // 🔴 修复：创建工具栏
-    QToolBar *mainToolBar = addToolBar("主工具栏");
+    // 创建主工具栏
+    QToolBar* mainToolBar = addToolBar("主工具栏");
     mainToolBar->setObjectName("mainToolBar");
 
     // 添加数据库查看按钮
-    QAction *viewDBAction = mainToolBar->addAction("📊 查看数据库");
-    connect(viewDBAction, &QAction::triggered, this, &MainWindow::onViewDatabaseButton_clicked);
+    QAction* viewDBAction = mainToolBar->addAction("查看数据库");
+    connect(viewDBAction, &QAction::triggered, this, &MainWindow::onViewDatabaseButtonClicked);
 
     setupUI();
     setupConnections();
@@ -60,6 +65,7 @@ void MainWindow::setupUI()
     m_tabWidget->addTab(m_waveformDrawer, "波形绘制");
     m_tabWidget->addTab(m_udpAnalyzer, "模拟信号(UDP)");
     m_tabWidget->addTab(m_serialAnalyzer, "数字信号(UART)");
+    m_tabWidget->addTab(m_databaseViewer, "数据库管理");
 
     // 设置窗口属性
     setWindowTitle("信号分析工具 v1.0.0");
@@ -79,9 +85,11 @@ void MainWindow::setupConnections()
     connect(m_waveformDrawer, &WaveformDrawer::dataGenerated, this, &MainWindow::onWaveformDataGenerated);
     connect(m_udpAnalyzer, &UDPAnalyzer::dataReceived, this, &MainWindow::onUDPSignalReceived);
     connect(m_serialAnalyzer, &SerialAnalyzer::dataReceived, this, &MainWindow::onSerialDataReceived);
+
+    // 连接波形保存信号到数据库刷新
+    connect(m_waveformDrawer, &WaveformDrawer::waveformSaved, m_databaseViewer, &DatabaseViewer::refresh);
 }
 
-// 🔴 添加缺失的槽函数实现
 void MainWindow::onTabChanged(int index)
 {
     QString tabName = m_tabWidget->tabText(index);
@@ -96,32 +104,23 @@ void MainWindow::onWaveformDataGenerated(const QVector<int>& data, int bitWidth)
 
 void MainWindow::onUDPSignalReceived(const QByteArray& data)
 {
-    statusBar()->showMessage(
-        QString("UDP数据接收: %1字节").arg(data.size()), 3000);
+    statusBar()->showMessage(QString("UDP数据接收: %1字节").arg(data.size()), 3000);
 }
 
 void MainWindow::onSerialDataReceived(const QByteArray& data)
 {
-    statusBar()->showMessage(
-        QString("串口数据接收: %1字节").arg(data.size()), 3000);
+    statusBar()->showMessage(QString("串口数据接收: %1字节").arg(data.size()), 3000);
 }
 
-MainWindow::~MainWindow()
-{
-    delete ui;
-    delete m_tableView;
-    delete m_tableModel;
-}
 void MainWindow::setupDatabaseView()
 {
-    // 这里只初始化指针，实际创建在 onViewDatabaseButton_clicked
+    // 延迟创建数据库视图
     m_tableView = nullptr;
     m_tableModel = nullptr;
 }
 
-void MainWindow::onViewDatabaseButton_clicked()
+void MainWindow::onViewDatabaseButtonClicked()
 {
-
     if (!m_tableView) {
         createDatabaseView();
     }
@@ -145,7 +144,7 @@ void MainWindow::createDatabaseView()
     m_tableModel = new QSqlTableModel(this);
     m_tableModel->setTable("waveform_records");
 
-    // 设置编辑策略为手动提交[6](@ref)
+    // 设置编辑策略为手动提交[7](@ref)
     m_tableModel->setEditStrategy(QSqlTableModel::OnManualSubmit);
 
     // 设置表头标签
@@ -164,7 +163,7 @@ void MainWindow::createDatabaseView()
     m_tableView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_tableView->setSelectionBehavior(QAbstractItemView::SelectRows);
 
-    // 添加删除按钮到工具栏
+    // 添加数据库操作按钮
     addDatabaseActions();
 
     m_tableView->hide();
@@ -177,7 +176,7 @@ void MainWindow::refreshTableView()
         return;
     }
 
-    // 确保数据库连接正常[5](@ref)
+    // 确保数据库连接正常[8](@ref)
     if (!m_tableModel->database().isOpen()) {
         QMessageBox::critical(this, "数据库错误", "数据库连接已断开");
         return;
@@ -192,33 +191,18 @@ void MainWindow::refreshTableView()
     int rowCount = m_tableModel->rowCount();
     statusBar()->showMessage(QString("共加载 %1 条记录").arg(rowCount));
 
-    qDebug() << "=== 数据库记录预览 ===";
-    for (int i = 0; i < qMin(rowCount, 3); ++i) {
-        // 使用索引方式安全获取数据
-        int nameCol = m_tableModel->fieldIndex("name");
-        int pointsCol = m_tableModel->fieldIndex("point_count");
-        int timeCol = m_tableModel->fieldIndex("created_at");
-
-        QString name = m_tableModel->data(m_tableModel->index(i, nameCol)).toString();
-        QString points = m_tableModel->data(m_tableModel->index(i, pointsCol)).toString();
-        QString time = m_tableModel->data(m_tableModel->index(i, timeCol)).toString();
-
-        qDebug() << "记录" << i << ":" << name << "点数:" << points << "时间:" << time;
-    }
-    qDebug() << "=====================";
-
+    qDebug() << "数据库记录加载完成，共" << rowCount << "条记录";
     m_tableView->resizeColumnsToContents();
 }
 
-
 void MainWindow::addDatabaseActions()
 {
-    QToolBar *dbToolBar = addToolBar("数据库操作");
+    QToolBar* dbToolBar = addToolBar("数据库操作");
 
-    QAction *addAction = dbToolBar->addAction("➕ 添加记录");
-    QAction *deleteAction = dbToolBar->addAction("🗑️ 删除记录");
-    QAction *refreshAction = dbToolBar->addAction("🔄 刷新");
-    QAction *saveAction = dbToolBar->addAction("💾 保存更改");
+    QAction* addAction = dbToolBar->addAction("添加记录");
+    QAction* deleteAction = dbToolBar->addAction("删除记录");
+    QAction* refreshAction = dbToolBar->addAction("刷新");
+    QAction* saveAction = dbToolBar->addAction("保存更改");
 
     connect(addAction, &QAction::triggered, this, &MainWindow::onAddRecord);
     connect(deleteAction, &QAction::triggered, this, &MainWindow::onDeleteRecord);
@@ -250,13 +234,23 @@ void MainWindow::onDeleteRecord()
         return;
     }
 
+    int row = selected.first().row();
+    QString name = m_tableModel->data(m_tableModel->index(row, m_tableModel->fieldIndex("name"))).toString();
+
     int result = QMessageBox::question(this, "确认删除",
-                                       "确定要删除选中的记录吗？",
+                                       QString("确定要删除波形 '%1' 吗？").arg(name),
                                        QMessageBox::Yes | QMessageBox::No);
 
     if (result == QMessageBox::Yes) {
-        foreach (QModelIndex index, selected) {
-            m_tableModel->removeRow(index.row());
+        m_tableModel->removeRow(row);
+
+        // 立即提交删除操作
+        if (m_tableModel->submitAll()) {
+            QMessageBox::information(this, "成功", "记录已删除");
+            refreshTableView();
+        } else {
+            QMessageBox::critical(this, "错误", "删除失败:\n" + m_tableModel->lastError().text());
+            m_tableModel->revertAll();
         }
     }
 }
@@ -277,41 +271,13 @@ void MainWindow::onSaveChanges()
         statusBar()->showMessage("更改已保存到数据库", 3000);
     } else {
         m_tableModel->database().rollback();
-        QMessageBox::critical(this, "错误",
-                              "保存失败: " + m_tableModel->lastError().text());
+        QMessageBox::critical(this, "错误", "保存失败: " + m_tableModel->lastError().text());
     }
 }
-bool WaveformDrawer::saveWaveformToFile(const QString& filePath, const QVector<int>& data)
+
+MainWindow::~MainWindow()
 {
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        qWarning() << "无法打开文件:" << filePath << "错误:" << file.errorString();
-        return false;
-    }
-
-    QTextStream out(&file);
-    out.setEncoding(QStringConverter::Utf8);
-
-    // 写入文件头信息
-    out << "# 波形数据文件\n";
-    out << "# 生成时间: " << QDateTime::currentDateTime().toString() << "\n";
-    out << "# 数据点数: " << data.size() << "\n";
-    out << "# 数据格式: 十进制整数\n";
-    out << "=====================\n";
-
-    // 写入数据
-    for (int i = 0; i < data.size(); ++i) {
-        out << data[i];
-        if (i < data.size() - 1) {
-            out << ",";
-        }
-
-        // 每10个数据换行
-        if ((i + 1) % 10 == 0) {
-            out << "\n";
-        }
-    }
-
-    file.close();
-    return true;
+    delete ui;
+    delete m_tableView;
+    delete m_tableModel;
 }
