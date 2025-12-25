@@ -209,6 +209,7 @@ void WaveformPreviewTooltip::loadPreviewData(int recordId)
         return;
     }
 
+
     QString name = record["name"].toString();
     int pointCount = record["point_count"].toInt();
     int bitWidth = record["bit_width"].toInt();
