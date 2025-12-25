@@ -1,9 +1,6 @@
 //波形绘制
 //完成平滑曲线（三次样条插值）和折线（线性插值）
 
-//真正的想要记录一条平滑曲线的数据--只需要记录其中的关键点
-//
-
 #include "waveformdrawer.h"
 
 // 必须包含的头文件
@@ -23,15 +20,23 @@
 #include <QDebug>
 #include <cmath>
 #include <QMouseEvent>
-#include <QInputDialog>       // 🔴 添加：用于QInputDialog
-#include <QJsonObject>        // 🔴 添加：用于QJsonObject
-#include <QJsonValue>         // 🔴 添加：用于JSON操作
-#include <QDateTime>          // 🔴 添加：用于QDateTime
-#include <QFileDialog>        // 🔴 添加：用于文件对话框
+#include <QInputDialog>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QDateTime>
+#include <QFileDialog>
+#include <QFile>
+#include <QTextStream>
+#include <QDir>
+#include <QFileInfo>
+#include <QRegularExpression>
 #include "dbmanager.h"
+
 // =============================================
-// SimpleCanvas 类的完整定义（只定义一次！）
+// SimpleCanvas 类的完整定义
 // =============================================
+// 🔴 注意：不要在.cpp文件中使用Q_OBJECT宏
+// 我们将SimpleCanvas定义为普通类，不使用信号槽
 class SimpleCanvas : public QWidget
 {
 public:
@@ -45,18 +50,24 @@ public:
         setStyleSheet("background-color: white; border: 1px solid gray;");
         m_controlPoints.clear();
         m_generatedPoints.clear();
+        m_smoothPreviewPoints.clear();
         m_mode = Smooth;
         m_maxX = -1;
+        m_showSmoothPreview = true;
     }
 
     void setMode(CurveMode mode) {
         m_mode = mode;
+        if (mode == Smooth && m_controlPoints.size() >= 2) {
+            updateSmoothPreview();
+        }
         update();
     }
 
     void clearCanvas() {
         m_controlPoints.clear();
         m_generatedPoints.clear();
+        m_smoothPreviewPoints.clear();
         m_maxX = -1;
         update();
     }
@@ -82,7 +93,7 @@ public:
             return QVector<int>();
         }
 
-        // 计算Y坐标的最大最小值和中点（水平中轴线）
+        // 计算Y坐标的最大最小值和中点
         int minVal = INT_MAX;
         int maxVal = INT_MIN;
         for (const auto& point : m_generatedPoints) {
@@ -96,7 +107,6 @@ public:
 
         QVector<int> normalizedData;
         for (const auto& point : m_generatedPoints) {
-            // 基于水平中轴对称翻转
             double flippedY = 2 * midVal - point.y();
 
             int normalized = 0;
@@ -119,7 +129,7 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
 
         // 绘制网格
-        painter.setPen(QPen(Qt::lightGray, 1, Qt::DotLine));
+        painter.setPen(QPen(QColor(240, 240, 240), 1));
         for (int x = 0; x < width(); x += 20) {
             painter.drawLine(x, 0, x, height());
         }
@@ -127,25 +137,35 @@ protected:
             painter.drawLine(0, y, width(), y);
         }
 
-        // 绘制生成的曲线
-        if (!m_generatedPoints.isEmpty()) {
-            if (m_mode == Polyline) {
-                painter.setPen(QPen(QColor(0, 128, 0), 2));
-            } else {
-                painter.setPen(QPen(QColor(0, 0, 255), 2));
+        // 绘制坐标轴
+        painter.setPen(QPen(QColor(200, 200, 200), 2));
+        painter.drawLine(0, height()/2, width(), height()/2);
+        painter.drawLine(width()/2, 0, width()/2, height());
+
+        // 绘制平滑预览曲线
+        if (m_mode == Smooth && m_showSmoothPreview && m_smoothPreviewPoints.size() >= 2) {
+            painter.setPen(QPen(QColor(0, 120, 215), 3));
+            painter.setBrush(Qt::NoBrush);
+
+            for (int i = 1; i < m_smoothPreviewPoints.size(); ++i) {
+                painter.drawLine(m_smoothPreviewPoints[i-1], m_smoothPreviewPoints[i]);
             }
 
-            for (int i = 1; i < m_generatedPoints.size(); ++i) {
-                painter.drawLine(m_generatedPoints[i-1], m_generatedPoints[i]);
+            // 起点和终点标记
+            painter.setBrush(QBrush(QColor(0, 120, 215, 100)));
+            painter.setPen(QPen(QColor(0, 120, 215), 1));
+            if (!m_smoothPreviewPoints.isEmpty()) {
+                painter.drawEllipse(m_smoothPreviewPoints.first(), 4, 4);
+                painter.drawEllipse(m_smoothPreviewPoints.last(), 4, 4);
             }
         }
 
         // 绘制控制点连接线
         if (m_controlPoints.size() > 1) {
             if (m_mode == Polyline) {
-                painter.setPen(QPen(QColor(100, 100, 100), 1, Qt::SolidLine));
+                painter.setPen(QPen(QColor(100, 100, 100), 2, Qt::SolidLine));
             } else {
-                painter.setPen(QPen(QColor(100, 100, 100), 1, Qt::DashLine));
+                painter.setPen(QPen(QColor(150, 150, 150), 1, Qt::DashLine));
             }
 
             for (int i = 1; i < m_controlPoints.size(); ++i) {
@@ -156,14 +176,37 @@ protected:
         // 绘制控制点
         painter.setBrush(QBrush(QColor(255, 0, 0)));
         painter.setPen(QPen(Qt::black, 1));
-        for (const auto& point : m_controlPoints) {
-            painter.drawEllipse(point, 5, 5);
+        for (int i = 0; i < m_controlPoints.size(); ++i) {
+            const QPoint& point = m_controlPoints[i];
+            painter.drawEllipse(point, 6, 6);
+
+            // 绘制控制点编号
+            painter.setPen(Qt::white);
+            painter.setBrush(Qt::NoBrush);
+            QString num = QString::number(i+1);
+            QRect textRect(point.x()-6, point.y()-6, 12, 12);
+            painter.drawText(textRect, Qt::AlignCenter, num);
+            painter.setPen(QPen(Qt::black, 1));
         }
 
         // 绘制提示文字
         if (m_controlPoints.isEmpty()) {
-            painter.setPen(Qt::black);
-            painter.drawText(rect(), Qt::AlignCenter, "点击添加控制点\n从左到右依次点击");
+            painter.setPen(Qt::darkGray);
+            QString modeText = (m_mode == Smooth) ? "平滑曲线模式" : "折线模式";
+            QString instruction = QString("模式: %1\n从左到右点击添加控制点")
+                                      .arg(modeText);
+            painter.drawText(rect(), Qt::AlignCenter, instruction);
+        }
+
+        // 绘制控制点数量提示
+        if (m_controlPoints.size() >= 2) {
+            painter.setPen(Qt::darkGray);
+            QString pointCount = QString("控制点: %1 个").arg(m_controlPoints.size());
+            painter.drawText(10, 20, pointCount);
+
+            if (m_mode == Smooth && m_smoothPreviewPoints.size() >= 2) {
+                painter.drawText(10, 40, "蓝色: 平滑预览曲线");
+            }
         }
     }
 
@@ -174,6 +217,12 @@ protected:
             if (point.x() >= m_maxX) {
                 m_controlPoints.append(point);
                 m_maxX = point.x();
+
+                // 如果平滑模式，更新预览曲线
+                if (m_mode == Smooth && m_controlPoints.size() >= 2) {
+                    updateSmoothPreview();
+                }
+
                 update();
 
                 qDebug() << "添加控制点 (" << point.x() << "," << point.y()
@@ -185,14 +234,22 @@ protected:
     }
 
 private:
+    void updateSmoothPreview() {
+        if (m_controlPoints.size() < 2) {
+            m_smoothPreviewPoints.clear();
+            return;
+        }
+
+        int previewPoints = 200;
+        m_smoothPreviewPoints = generateSmoothPoints(previewPoints);
+    }
+
     QVector<QPoint> generatePolylinePoints(int numPoints) {
         if (m_controlPoints.size() < 2) {
             return QVector<QPoint>();
         }
 
         QVector<QPoint> points;
-
-        // 计算折线总长度
         double totalLength = 0;
         QVector<double> segmentLengths;
 
@@ -208,7 +265,6 @@ private:
             return points;
         }
 
-        // 计算每段应该分配的点数
         QVector<int> pointsPerSegment;
         int remainingPoints = numPoints;
 
@@ -223,7 +279,6 @@ private:
             }
         }
 
-        // 生成点
         for (int segIdx = 0; segIdx < segmentLengths.size(); ++segIdx) {
             const QPoint& p1 = m_controlPoints[segIdx];
             const QPoint& p2 = m_controlPoints[segIdx + 1];
@@ -237,7 +292,6 @@ private:
             }
         }
 
-        // 调整点数
         if (points.size() > numPoints) {
             points.resize(numPoints);
         } else if (points.size() < numPoints) {
@@ -273,94 +327,69 @@ private:
             return points;
         }
 
-        // 多点情况：三次样条插值
+        // 多点情况：Catmull-Rom样条插值
         int n = m_controlPoints.size();
-        QVector<double> x(n), y(n);
 
+        QVector<double> xs(n), ys(n);
         for (int i = 0; i < n; ++i) {
-            x[i] = m_controlPoints[i].x();
-            y[i] = m_controlPoints[i].y();
+            xs[i] = static_cast<double>(m_controlPoints[i].x());
+            ys[i] = static_cast<double>(m_controlPoints[i].y());
         }
 
-        // 计算基于距离的参数t
-        QVector<double> t(n, 0.0);
-        for (int i = 1; i < n; ++i) {
-            double dx = x[i] - x[i-1];
-            double dy = y[i] - y[i-1];
-            t[i] = t[i-1] + std::sqrt(dx*dx + dy*dy);
-        }
-
-        double totalLength = t[n-1];
-        if (totalLength == 0) totalLength = 1.0;
-        for (int i = 0; i < n; ++i) {
-            t[i] /= totalLength;
-        }
-
-        // 生成均匀分布的t值
         QVector<QPoint> points;
-        for (int i = 0; i < numPoints; ++i) {
-            double s = numPoints > 1 ? static_cast<double>(i) / (numPoints - 1) : 0;
 
-            // 找到当前s所在的区间
-            int interval = 0;
-            while (interval < n - 1 && t[interval + 1] < s) {
-                ++interval;
+        // 对每个线段生成平滑点
+        for (int segment = 0; segment < n-1; ++segment) {
+            int pointsPerSegment = numPoints / (n-1);
+
+            for (int j = 0; j < pointsPerSegment; ++j) {
+                double t = static_cast<double>(j) / pointsPerSegment;
+
+                // 获取控制点索引
+                int i0 = qMax(0, segment - 1);
+                int i1 = segment;
+                int i2 = segment + 1;
+                int i3 = qMin(n-1, segment + 2);
+
+                // Catmull-Rom样条公式
+                double t2 = t * t;
+                double t3 = t2 * t;
+
+                // 计算x坐标
+                double mx0 = (i1 > 0) ? (xs[i2] - xs[i0]) / 2.0 : 0;
+                double mx1 = (i2 < n-1) ? (xs[i3] - xs[i1]) / 2.0 : 0;
+                double px = (2*t3 - 3*t2 + 1) * xs[i1] +
+                            (-2*t3 + 3*t2) * xs[i2] +
+                            (t3 - 2*t2 + t) * mx0 +
+                            (t3 - t2) * mx1;
+
+                // 计算y坐标
+                double my0 = (i1 > 0) ? (ys[i2] - ys[i0]) / 2.0 : 0;
+                double my1 = (i2 < n-1) ? (ys[i3] - ys[i1]) / 2.0 : 0;
+                double py = (2*t3 - 3*t2 + 1) * ys[i1] +
+                            (-2*t3 + 3*t2) * ys[i2] +
+                            (t3 - 2*t2 + t) * my0 +
+                            (t3 - t2) * my1;
+
+                points.append(QPoint(static_cast<int>(std::round(px)),
+                                     static_cast<int>(std::round(py))));
             }
-            interval = std::min(interval, n - 2);
-
-            // 区间内的局部参数
-            double h = t[interval + 1] - t[interval];
-            if (h == 0) {
-                points.append(m_controlPoints[interval]);
-                continue;
-            }
-            double u = (s - t[interval]) / h;
-
-            // 三次样条基函数
-            double b0 = 2 * std::pow(u, 3) - 3 * u * u + 1;
-            double b1 = std::pow(u, 3) - 2 * u * u + u;
-            double b2 = -2 * std::pow(u, 3) + 3 * u * u;
-            double b3 = std::pow(u, 3) - u * u;
-
-            // 计算导数
-            double dx_i = getDerivative(x, t, interval);
-            double dx_j = getDerivative(x, t, interval + 1);
-            double dy_i = getDerivative(y, t, interval);
-            double dy_j = getDerivative(y, t, interval + 1);
-
-            // 计算当前点坐标
-            double px = b0 * x[interval] + b1 * h * dx_i + b2 * x[interval + 1] + b3 * h * dx_j;
-            double py = b0 * y[interval] + b1 * h * dy_i + b2 * y[interval + 1] + b3 * h * dy_j;
-
-            points.append(QPoint(static_cast<int>(std::round(px)),
-                                 static_cast<int>(std::round(py))));
         }
+
+        // 添加最后一个控制点
+        points.append(m_controlPoints.last());
 
         m_generatedPoints = points;
         return points;
     }
 
-    double getDerivative(const QVector<double>& coords, const QVector<double>& t, int i) {
-        int n = coords.size();
-        if (n < 2) return 0.0;
-
-        if (i == 0) {
-            double dt = t[1] - t[0];
-            return dt == 0 ? 0.0 : (coords[1] - coords[0]) / dt;
-        } else if (i == n - 1) {
-            double dt = t[n-1] - t[n-2];
-            return dt == 0 ? 0.0 : (coords[n-1] - coords[n-2]) / dt;
-        } else {
-            double dt = t[i+1] - t[i-1];
-            return dt == 0 ? 0.0 : (coords[i+1] - coords[i-1]) / dt;
-        }
-    }
-
 private:
     QVector<QPoint> m_controlPoints;
     QVector<QPoint> m_generatedPoints;
+    QVector<QPoint> m_smoothPreviewPoints;
     CurveMode m_mode;
     int m_maxX;
+    bool m_showSmoothPreview;
 };
 
 // =============================================
@@ -466,18 +495,22 @@ void WaveformDrawer::onModeChanged()
     m_isSmoothMode = m_modeSmooth->isChecked();
     QString mode = m_isSmoothMode ? "平滑曲线" : "折线";
 
-    // 设置画布模式
     SimpleCanvas::CurveMode canvasMode = m_isSmoothMode ?
                                              SimpleCanvas::Smooth : SimpleCanvas::Polyline;
     m_canvasLabel->setMode(canvasMode);
 
-    m_canvasLabel->setToolTip(QString("当前模式: %1").arg(mode));
+    QString tip = m_isSmoothMode ?
+                      "平滑曲线模式\n• 每添加一个控制点都会显示平滑预览曲线\n• 控制点之间用虚线连接\n• 蓝色曲线是平滑预览" :
+                      "折线模式\n• 控制点之间用实线直接连接\n• 生成指定数量的离散点";
+
+    m_canvasLabel->setToolTip(tip);
+
+    qDebug() << "切换到" << mode << "模式";
 }
 
 void WaveformDrawer::onGenerateClicked()
 {
     try {
-        // 检查是否有足够的控制点
         if (m_canvasLabel->getControlPointsCount() < 2) {
             QMessageBox::warning(this, "生成失败", "请至少添加2个控制点");
             return;
@@ -486,14 +519,12 @@ void WaveformDrawer::onGenerateClicked()
         int numPoints = m_pointCountCombo->currentText().toInt();
         int bitWidth = m_bitLengthEdit->text().toInt();
 
-        // 验证数据宽度
         if (bitWidth < 4 || bitWidth > 32) {
             QMessageBox::warning(this, "参数错误", "数据宽度必须在4-32位之间");
             m_bitLengthEdit->setText("16");
             return;
         }
 
-        // 生成曲线点
         QVector<QPoint> generatedPoints = m_canvasLabel->generateCurvePoints(numPoints);
 
         if (generatedPoints.isEmpty()) {
@@ -501,7 +532,6 @@ void WaveformDrawer::onGenerateClicked()
             return;
         }
 
-        // 获取归一化数据
         QVector<int> normalizedData = m_canvasLabel->getNormalizedData(bitWidth);
 
         if (normalizedData.isEmpty()) {
@@ -509,11 +539,8 @@ void WaveformDrawer::onGenerateClicked()
             return;
         }
 
-        // 发射信号
         emit dataGenerated(normalizedData, bitWidth);
 
-        // === 新增代码：开始 ===
-        // 在应用程序输出/命令行中打印生成的数据，用于验证
         qDebug() << "=== 波形数据生成验证 ===";
         qDebug() << "数据点数:" << normalizedData.size();
         qDebug() << "数据位宽:" << bitWidth << "位";
@@ -523,7 +550,6 @@ void WaveformDrawer::onGenerateClicked()
         int previewCount = qMin(20, normalizedData.size());
         for (int i = 0; i < previewCount; ++i) {
             previewData += QString::number(normalizedData.at(i)) + " ";
-            // 每10个点换行，方便查看
             if ((i + 1) % 10 == 0) {
                 qDebug().noquote() << previewData;
                 previewData.clear();
@@ -554,24 +580,20 @@ void WaveformDrawer::onClearClicked()
 void WaveformDrawer::onSaveClicked()
 {
     try {
-        // 1. 检查是否有足够的控制点
         if (m_canvasLabel->getControlPointsCount() < 2) {
             QMessageBox::warning(this, "保存失败", "请至少添加2个控制点");
             return;
         }
 
-        // 2. 获取参数
         int numPoints = m_pointCountCombo->currentText().toInt();
         int bitWidth = m_bitLengthEdit->text().toInt();
 
-        // 验证参数
         if (bitWidth < 4 || bitWidth > 32) {
             QMessageBox::warning(this, "参数错误", "数据宽度必须在4-32位之间");
             m_bitLengthEdit->setText("16");
             return;
         }
 
-        // 3. 生成归一化数据
         QVector<int> normalizedData = m_canvasLabel->getNormalizedData(bitWidth);
 
         if (normalizedData.isEmpty()) {
@@ -579,7 +601,6 @@ void WaveformDrawer::onSaveClicked()
             return;
         }
 
-        // 4. 获取波形名称
         QString timestamp = QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss");
         QString defaultName = QString("波形_%1").arg(timestamp);
 
@@ -592,23 +613,19 @@ void WaveformDrawer::onSaveClicked()
             );
 
         if (waveformName.isEmpty()) {
-            return; // 用户取消了输入
+            return;
         }
 
-        // 5. 获取保存路径 - 用户可以选择路径
         QString defaultFileName = QString("%1_%2_%3.dat")
                                       .arg(waveformName)
                                       .arg(normalizedData.size())
                                       .arg(bitWidth);
 
-        // 替换文件名中的非法字符
         defaultFileName.replace(QRegularExpression("[\\\\/:*?\"<>|]"), "_");
 
-        // 默认保存到程序目录下的 waveforms 文件夹
         QString defaultDir = QCoreApplication::applicationDirPath() + "/waveforms/";
-        QDir().mkpath(defaultDir);  // 确保目录存在
+        QDir().mkpath(defaultDir);
 
-        // 弹出文件保存对话框
         QString filePath = QFileDialog::getSaveFileName(
             this,
             "保存波形数据文件",
@@ -617,34 +634,30 @@ void WaveformDrawer::onSaveClicked()
             );
 
         if (filePath.isEmpty()) {
-            return; // 用户取消了保存
+            return;
         }
 
-        // 确保文件扩展名
         if (!filePath.endsWith(".dat", Qt::CaseInsensitive)) {
             filePath += ".dat";
         }
 
-        // 6. 将数据保存到本地文件
         if (!saveWaveformToFile(filePath, normalizedData)) {
             QMessageBox::critical(this, "错误", "无法保存波形数据到文件");
             return;
         }
 
-        // 7. 准备元数据
         QJsonObject record;
         record["name"] = waveformName;
         record["description"] = QString("手绘波形，控制点: %1，模式: %2")
                                     .arg(m_canvasLabel->getControlPointsCount())
                                     .arg(m_isSmoothMode ? "平滑" : "折线");
-        record["file_path"] = filePath;  // 🔴 关键：添加 file_path
+        record["file_path"] = filePath;
         record["point_count"] = normalizedData.size();
         record["bit_width"] = bitWidth;
         record["curve_mode"] = m_isSmoothMode ? "smooth" : "polyline";
         record["control_points"] = m_canvasLabel->getControlPointsCount();
         record["created_at"] = QDateTime::currentDateTime().toString(Qt::ISODate);
 
-        // 8. 调用数据库管理器保存
         DBManager* dbManager = DBManager::instance();
 
         if (!dbManager) {
@@ -664,10 +677,8 @@ void WaveformDrawer::onSaveClicked()
                     .arg(newRecordId)
                 );
 
-            // 发射保存成功信号
             emit waveformSaved();
 
-            // 在控制台显示验证信息
             qDebug() << "=== 波形数据保存成功 ===";
             qDebug() << "名称:" << waveformName;
             qDebug() << "文件路径:" << filePath;
@@ -694,55 +705,6 @@ void WaveformDrawer::onSaveClicked()
     }
 }
 
-bool WaveformDrawer::saveWaveformToDatabase(const QString& name,
-                                            const QVector<int>& data,
-                                            int bitWidth)
-{
-    if (data.isEmpty() || name.isEmpty() || bitWidth < 1) {
-        return false;
-    }
-
-    // 1. 生成文件路径
-    QString timestamp = QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss");
-    QString fileName = QString("%1_%2bit_%3.dat")
-                           .arg(name)
-                           .arg(bitWidth)
-                           .arg(timestamp);
-
-    fileName.replace(QRegularExpression("[\\\\/:*?\"<>|]"), "_");
-
-    QString dataDir = QCoreApplication::applicationDirPath() + "/waveform_data/";
-    QDir().mkpath(dataDir);
-
-    QString filePath = dataDir + fileName;
-
-    // 2. 保存数据到文件
-    if (!saveWaveformToFile(filePath, data)) {
-        return false;
-    }
-
-    // 3. 准备数据库记录
-    QJsonObject record;
-    record["name"] = name;
-    record["file_path"] = filePath;
-    record["point_count"] = data.size();
-    record["bit_width"] = bitWidth;
-    record["curve_mode"] = m_isSmoothMode ? "smooth" : "polyline";
-    record["created_at"] = QDateTime::currentDateTime().toString(Qt::ISODate);
-
-    // 4. 保存到数据库
-    DBManager* db = DBManager::instance();
-    if (!db) {
-        return false;
-    }
-
-    int recordId = db->saveWaveformRecord(record);
-    return (recordId > 0);
-}
-
-
-
-// 在 waveformdrawer.cpp 末尾添加
 bool WaveformDrawer::saveWaveformToFile(const QString& filePath, const QVector<int>& data)
 {
     if (filePath.isEmpty() || data.isEmpty()) {
@@ -758,21 +720,18 @@ bool WaveformDrawer::saveWaveformToFile(const QString& filePath, const QVector<i
     QTextStream out(&file);
     out.setEncoding(QStringConverter::Utf8);
 
-    // 写入文件头信息
     out << "# 波形数据文件\n";
     out << "# 生成时间: " << QDateTime::currentDateTime().toString() << "\n";
     out << "# 数据点数: " << data.size() << "\n";
     out << "# 数据格式: 十进制整数\n";
     out << "=====================\n";
 
-    // 写入数据
     for (int i = 0; i < data.size(); ++i) {
         out << data[i];
         if (i < data.size() - 1) {
             out << ",";
         }
 
-        // 每10个数据换行
         if ((i + 1) % 10 == 0) {
             out << "\n";
         }
@@ -783,3 +742,47 @@ bool WaveformDrawer::saveWaveformToFile(const QString& filePath, const QVector<i
     qDebug() << "文件保存成功:" << filePath << "数据点数:" << data.size();
     return true;
 }
+
+bool WaveformDrawer::saveWaveformToDatabase(const QString& name,
+                                            const QVector<int>& data,
+                                            int bitWidth)
+{
+    if (data.isEmpty() || name.isEmpty() || bitWidth < 1) {
+        return false;
+    }
+
+    QString timestamp = QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss");
+    QString fileName = QString("%1_%2bit_%3.dat")
+                           .arg(name)
+                           .arg(bitWidth)
+                           .arg(timestamp);
+
+    fileName.replace(QRegularExpression("[\\\\/:*?\"<>|]"), "_");
+
+    QString dataDir = QCoreApplication::applicationDirPath() + "/waveform_data/";
+    QDir().mkpath(dataDir);
+
+    QString filePath = dataDir + fileName;
+
+    if (!saveWaveformToFile(filePath, data)) {
+        return false;
+    }
+
+    QJsonObject record;
+    record["name"] = name;
+    record["file_path"] = filePath;
+    record["point_count"] = data.size();
+    record["bit_width"] = bitWidth;
+    record["curve_mode"] = m_isSmoothMode ? "smooth" : "polyline";
+    record["created_at"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+
+    DBManager* db = DBManager::instance();
+    if (!db) {
+        return false;
+    }
+
+    int recordId = db->saveWaveformRecord(record);
+    return (recordId > 0);
+}
+
+

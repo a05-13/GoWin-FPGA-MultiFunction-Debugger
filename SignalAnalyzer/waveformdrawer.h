@@ -28,8 +28,8 @@ private slots:
 private:
     void setupUI();
     void setupConnections();
-    bool saveWaveformToFile(const QString& filePath, const QVector<int>& data);
-    bool saveWaveformToDatabase(const QString& name,
+ bool saveWaveformToFile(const QString& filePath, const QList<int>& data);
+ bool saveWaveformToDatabase(const QString& name,
                                 const QVector<int>& data,
                                 int bitWidth);
     // 使用增强的SimpleCanvas
