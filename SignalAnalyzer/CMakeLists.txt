@@ -39,7 +39,9 @@ set(FORMS
     # 只包含这一个UI文件
 )
 
-add_executable(SignalAnalyzer ${SOURCES} ${HEADERS} ${FORMS})
+add_executable(SignalAnalyzer ${SOURCES} ${HEADERS} ${FORMS}
+    databaseviewer.h
+    databaseviewer.cpp)
 
 target_link_libraries(SignalAnalyzer
     Qt6::Core

@@ -3,7 +3,7 @@
 
 #include <QWidget>
 #include <QVector>
-
+#include <QJsonObject>
 // 前向声明
 class SimpleCanvas;
 
@@ -17,6 +17,7 @@ public:
 
 signals:
     void dataGenerated(const QVector<int>& data, int bitWidth);
+    void waveformSaved();
 
 private slots:
     void onModeChanged();
@@ -27,7 +28,10 @@ private slots:
 private:
     void setupUI();
     void setupConnections();
-
+    bool saveWaveformToFile(const QString& filePath, const QVector<int>& data);
+    bool saveWaveformToDatabase(const QString& name,
+                                const QVector<int>& data,
+                                int bitWidth);
     // 使用增强的SimpleCanvas
     SimpleCanvas *m_canvasLabel;
 

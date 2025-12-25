@@ -1,0 +1,4 @@
+#ifndef DATABASEVIEWER_H
+#define DATABASEVIEWER_H
+
+#endif // DATABASEVIEWER_H

@@ -7,6 +7,10 @@
 #include <QTabWidget>
 #include <QTableView>
 #include <QSqlTableModel>
+#include <QToolBar>
+#include <QAction>
+#include <QMessageBox>
+#include <QDateTime>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -33,6 +37,10 @@ public:
     ~MainWindow();
 
 private slots:
+    void onAddRecord();
+    void onDeleteRecord();
+    void onRefreshTable();
+    void onSaveChanges();
     void onTabChanged(int index);
     void onWaveformDataGenerated(const QVector<int>& data, int bitWidth);
     void onUDPSignalReceived(const QByteArray& data);
@@ -59,6 +67,7 @@ private:
     QSqlTableModel *m_tableModel;
     void setupDatabaseView();
     void createDatabaseView();
+    void addDatabaseActions();
 };
 
 #endif // MAINWINDOW_H

@@ -23,6 +23,12 @@
 #include <QDebug>
 #include <cmath>
 #include <QMouseEvent>
+#include <QInputDialog>       // 🔴 添加：用于QInputDialog
+#include <QJsonObject>        // 🔴 添加：用于QJsonObject
+#include <QJsonValue>         // 🔴 添加：用于JSON操作
+#include <QDateTime>          // 🔴 添加：用于QDateTime
+#include <QFileDialog>        // 🔴 添加：用于文件对话框
+#include "dbmanager.h"
 // =============================================
 // SimpleCanvas 类的完整定义（只定义一次！）
 // =============================================
@@ -506,6 +512,28 @@ void WaveformDrawer::onGenerateClicked()
         // 发射信号
         emit dataGenerated(normalizedData, bitWidth);
 
+        // === 新增代码：开始 ===
+        // 在应用程序输出/命令行中打印生成的数据，用于验证
+        qDebug() << "=== 波形数据生成验证 ===";
+        qDebug() << "数据点数:" << normalizedData.size();
+        qDebug() << "数据位宽:" << bitWidth << "位";
+        qDebug() << "数据预览 (前20个点):";
+
+        QString previewData;
+        int previewCount = qMin(20, normalizedData.size());
+        for (int i = 0; i < previewCount; ++i) {
+            previewData += QString::number(normalizedData.at(i)) + " ";
+            // 每10个点换行，方便查看
+            if ((i + 1) % 10 == 0) {
+                qDebug().noquote() << previewData;
+                previewData.clear();
+            }
+        }
+        if (!previewData.isEmpty()) {
+            qDebug().noquote() << previewData;
+        }
+        qDebug() << "=== 数据预览结束 ===";
+
         QString mode = m_isSmoothMode ? "平滑曲线" : "折线";
         QMessageBox::information(this, "生成成功",
                                  QString("已生成 %1 个点的%2数据\n位宽: %3位\n控制点: %4个")
@@ -526,55 +554,188 @@ void WaveformDrawer::onClearClicked()
 void WaveformDrawer::onSaveClicked()
 {
     try {
-        // 检查是否有生成的数据
+        // 1. 检查是否有足够的控制点
         if (m_canvasLabel->getControlPointsCount() < 2) {
-            QMessageBox::warning(this, "保存失败", "请先生成曲线数据");
+            QMessageBox::warning(this, "保存失败", "请至少添加2个控制点");
             return;
         }
 
+        // 2. 获取参数
         int numPoints = m_pointCountCombo->currentText().toInt();
         int bitWidth = m_bitLengthEdit->text().toInt();
 
-        // 获取归一化数据
-        QVector<int> normalizedData = m_canvasLabel->getNormalizedData(bitWidth);
-
-        if (normalizedData.isEmpty()) {
-            QMessageBox::warning(this, "保存失败", "没有可保存的数据");
+        // 验证参数
+        if (bitWidth < 4 || bitWidth > 32) {
+            QMessageBox::warning(this, "参数错误", "数据宽度必须在4-32位之间");
+            m_bitLengthEdit->setText("16");
             return;
         }
 
-        // 模拟保存功能 - 实际应该弹出文件对话框
-        QString mode = m_isSmoothMode ? "平滑曲线" : "折线";
+        // 3. 生成归一化数据
+        QVector<int> normalizedData = m_canvasLabel->getNormalizedData(bitWidth);
 
-        // 显示数据预览
-        QString preview;
-        for (int i = 0; i < qMin(10, normalizedData.size()); ++i) {
-            preview += QString::number(normalizedData[i]) + " ";
-        }
-        if (normalizedData.size() > 10) {
-            preview += "...";
+        if (normalizedData.isEmpty()) {
+            QMessageBox::warning(this, "处理失败", "没有可保存的数据");
+            return;
         }
 
-        QMessageBox::information(this, "保存预览",
-                                 QString("将保存 %1 个点的%2数据\n位宽: %3位\n数据预览: %4")
-                                     .arg(numPoints).arg(mode).arg(bitWidth).arg(preview));
+        // 4. 获取波形名称
+        QString timestamp = QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss");
+        QString defaultName = QString("波形_%1").arg(timestamp);
 
-        // 实际保存到文件的代码
-        // QString fileName = QFileDialog::getSaveFileName(this, "保存波形数据", "", "文本文件 (*.txt)");
-        // if (!fileName.isEmpty()) {
-        //     QFile file(fileName);
-        //     if (file.open(QIODevice::WriteOnly)) {
-        //         QTextStream out(&file);
-        //         for (int value : normalizedData) {
-        //             out << value << "\n";
-        //         }
-        //         file.close();
-        //     }
-        // }
+        QString waveformName = QInputDialog::getText(
+            this,
+            "保存波形",
+            "请输入波形名称:",
+            QLineEdit::Normal,
+            defaultName
+            );
+
+        if (waveformName.isEmpty()) {
+            return; // 用户取消了输入
+        }
+
+        // 5. 获取保存路径 - 用户可以选择路径
+        QString defaultFileName = QString("%1_%2_%3.dat")
+                                      .arg(waveformName)
+                                      .arg(normalizedData.size())
+                                      .arg(bitWidth);
+
+        // 替换文件名中的非法字符
+        defaultFileName.replace(QRegularExpression("[\\\\/:*?\"<>|]"), "_");
+
+        // 默认保存到程序目录下的 waveforms 文件夹
+        QString defaultDir = QCoreApplication::applicationDirPath() + "/waveforms/";
+        QDir().mkpath(defaultDir);  // 确保目录存在
+
+        // 弹出文件保存对话框
+        QString filePath = QFileDialog::getSaveFileName(
+            this,
+            "保存波形数据文件",
+            defaultDir + defaultFileName,
+            "波形数据文件 (*.dat);;所有文件 (*.*)"
+            );
+
+        if (filePath.isEmpty()) {
+            return; // 用户取消了保存
+        }
+
+        // 确保文件扩展名
+        if (!filePath.endsWith(".dat", Qt::CaseInsensitive)) {
+            filePath += ".dat";
+        }
+
+        // 6. 将数据保存到本地文件
+        if (!saveWaveformToFile(filePath, normalizedData)) {
+            QMessageBox::critical(this, "错误", "无法保存波形数据到文件");
+            return;
+        }
+
+        // 7. 准备元数据
+        QJsonObject record;
+        record["name"] = waveformName;
+        record["description"] = QString("手绘波形，控制点: %1，模式: %2")
+                                    .arg(m_canvasLabel->getControlPointsCount())
+                                    .arg(m_isSmoothMode ? "平滑" : "折线");
+        record["file_path"] = filePath;  // 🔴 关键：添加 file_path
+        record["point_count"] = normalizedData.size();
+        record["bit_width"] = bitWidth;
+        record["curve_mode"] = m_isSmoothMode ? "smooth" : "polyline";
+        record["control_points"] = m_canvasLabel->getControlPointsCount();
+        record["created_at"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+
+        // 8. 调用数据库管理器保存
+        DBManager* dbManager = DBManager::instance();
+
+        if (!dbManager) {
+            QMessageBox::critical(this, "错误", "数据库管理器未初始化");
+            return;
+        }
+
+        int newRecordId = dbManager->saveWaveformRecord(record);
+
+        if (newRecordId > 0) {
+            QMessageBox::information(
+                this,
+                "保存成功",
+                QString("波形 '%1' 已保存到数据库\n文件: %2\n记录ID: %3")
+                    .arg(waveformName)
+                    .arg(QFileInfo(filePath).fileName())
+                    .arg(newRecordId)
+                );
+
+            // 发射保存成功信号
+            emit waveformSaved();
+
+            // 在控制台显示验证信息
+            qDebug() << "=== 波形数据保存成功 ===";
+            qDebug() << "名称:" << waveformName;
+            qDebug() << "文件路径:" << filePath;
+            qDebug() << "记录ID:" << newRecordId;
+            qDebug() << "数据点数:" << normalizedData.size();
+            qDebug() << "=========================";
+
+        } else {
+            QString errorMsg = dbManager->lastError();
+            if (errorMsg.isEmpty()) errorMsg = "未知错误";
+            QMessageBox::critical(
+                this,
+                "保存失败",
+                QString("保存到数据库失败:\n%1").arg(errorMsg)
+                );
+        }
 
     } catch (const std::exception& e) {
-        QMessageBox::critical(this, "保存错误", QString("保存数据时发生错误：\n%1").arg(e.what()));
+        QMessageBox::critical(
+            this,
+            "保存错误",
+            QString("保存数据时发生错误：\n%1").arg(e.what())
+            );
     }
 }
 
+bool WaveformDrawer::saveWaveformToDatabase(const QString& name,
+                                            const QVector<int>& data,
+                                            int bitWidth)
+{
+    if (data.isEmpty() || name.isEmpty() || bitWidth < 1) {
+        return false;
+    }
 
+    // 1. 生成文件路径
+    QString timestamp = QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss");
+    QString fileName = QString("%1_%2bit_%3.dat")
+                           .arg(name)
+                           .arg(bitWidth)
+                           .arg(timestamp);
+
+    fileName.replace(QRegularExpression("[\\\\/:*?\"<>|]"), "_");
+
+    QString dataDir = QCoreApplication::applicationDirPath() + "/waveform_data/";
+    QDir().mkpath(dataDir);
+
+    QString filePath = dataDir + fileName;
+
+    // 2. 保存数据到文件
+    if (!saveWaveformToFile(filePath, data)) {
+        return false;
+    }
+
+    // 3. 准备数据库记录
+    QJsonObject record;
+    record["name"] = name;
+    record["file_path"] = filePath;
+    record["point_count"] = data.size();
+    record["bit_width"] = bitWidth;
+    record["curve_mode"] = m_isSmoothMode ? "smooth" : "polyline";
+    record["created_at"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+
+    // 4. 保存到数据库
+    DBManager* db = DBManager::instance();
+    if (!db) {
+        return false;
+    }
+
+    int recordId = db->saveWaveformRecord(record);
+    return (recordId > 0);
+}

@@ -17,7 +17,7 @@
 #include <QTableView>
 #include <QToolBar>
 #include <QAction>
-
+#include <QFile>
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
@@ -136,60 +136,182 @@ void MainWindow::onViewDatabaseButton_clicked()
 
 void MainWindow::createDatabaseView()
 {
-    // 🔴 修改：实际创建表格视图
     m_tableView = new QTableView(this);
-    m_tableView->setGeometry(50, 50, 700, 400);
-    m_tableView->setWindowTitle("数据库查看器");
+    m_tableView->setGeometry(50, 50, 800, 500);
+    m_tableView->setWindowTitle("波形记录数据库");
     m_tableView->setWindowFlags(Qt::Window);
 
     // 创建数据模型
     m_tableModel = new QSqlTableModel(this);
     m_tableModel->setTable("waveform_records");
 
-    // 设置列显示名称
-    m_tableModel->setHeaderData(0, Qt::Horizontal, tr("ID"));
-    m_tableModel->setHeaderData(1, Qt::Horizontal, tr("名称"));
-    m_tableModel->setHeaderData(2, Qt::Horizontal, tr("描述"));
-    m_tableModel->setHeaderData(4, Qt::Horizontal, tr("点数"));
-    m_tableModel->setHeaderData(5, Qt::Horizontal, tr("位宽"));
-    m_tableModel->setHeaderData(9, Qt::Horizontal, tr("创建时间"));
+    // 设置编辑策略为手动提交[6](@ref)
+    m_tableModel->setEditStrategy(QSqlTableModel::OnManualSubmit);
 
-    // 设置表格属性
+    // 设置表头标签
+    m_tableModel->setHeaderData(m_tableModel->fieldIndex("id"), Qt::Horizontal, "ID");
+    m_tableModel->setHeaderData(m_tableModel->fieldIndex("name"), Qt::Horizontal, "名称");
+    m_tableModel->setHeaderData(m_tableModel->fieldIndex("description"), Qt::Horizontal, "描述");
+    m_tableModel->setHeaderData(m_tableModel->fieldIndex("point_count"), Qt::Horizontal, "点数");
+    m_tableModel->setHeaderData(m_tableModel->fieldIndex("bit_width"), Qt::Horizontal, "位宽");
+    m_tableModel->setHeaderData(m_tableModel->fieldIndex("created_at"), Qt::Horizontal, "创建时间");
+
+    // 设置排序
+    m_tableModel->setSort(m_tableModel->fieldIndex("id"), Qt::DescendingOrder);
+
     m_tableView->setModel(m_tableModel);
     m_tableView->setAlternatingRowColors(true);
-    m_tableView->resizeColumnsToContents();
-
-    // 设置选择行为
-    m_tableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tableView->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_tableView->setSelectionBehavior(QAbstractItemView::SelectRows);
 
-    // 初始隐藏
+    // 添加删除按钮到工具栏
+    addDatabaseActions();
+
     m_tableView->hide();
 }
 
 void MainWindow::refreshTableView()
 {
     if (!m_tableModel || !m_tableView) {
+        qDebug() << "模型或视图未初始化";
+        return;
+    }
+
+    // 确保数据库连接正常[5](@ref)
+    if (!m_tableModel->database().isOpen()) {
+        QMessageBox::critical(this, "数据库错误", "数据库连接已断开");
         return;
     }
 
     if (!m_tableModel->select()) {
-        QMessageBox::critical(this, "错误",
-                              "无法加载数据:\n" + m_tableModel->lastError().text());
+        QString error = m_tableModel->lastError().text();
+        QMessageBox::critical(this, "查询错误", "无法加载数据:\n" + error);
         return;
     }
 
     int rowCount = m_tableModel->rowCount();
-    qDebug() << "表格行数:" << rowCount;
+    statusBar()->showMessage(QString("共加载 %1 条记录").arg(rowCount));
 
-    // 显示数据预览
-    for (int i = 0; i < qMin(rowCount, 5); ++i) {  // 显示前5行
-        QSqlRecord record = m_tableModel->record(i);
-        QString name = record.value("name").toString();
-        int points = record.value("point_count").toInt();
-        qDebug() << "行" << i << ":" << name << "点数:" << points;
+    qDebug() << "=== 数据库记录预览 ===";
+    for (int i = 0; i < qMin(rowCount, 3); ++i) {
+        // 使用索引方式安全获取数据
+        int nameCol = m_tableModel->fieldIndex("name");
+        int pointsCol = m_tableModel->fieldIndex("point_count");
+        int timeCol = m_tableModel->fieldIndex("created_at");
+
+        QString name = m_tableModel->data(m_tableModel->index(i, nameCol)).toString();
+        QString points = m_tableModel->data(m_tableModel->index(i, pointsCol)).toString();
+        QString time = m_tableModel->data(m_tableModel->index(i, timeCol)).toString();
+
+        qDebug() << "记录" << i << ":" << name << "点数:" << points << "时间:" << time;
+    }
+    qDebug() << "=====================";
+
+    m_tableView->resizeColumnsToContents();
+}
+
+
+void MainWindow::addDatabaseActions()
+{
+    QToolBar *dbToolBar = addToolBar("数据库操作");
+
+    QAction *addAction = dbToolBar->addAction("➕ 添加记录");
+    QAction *deleteAction = dbToolBar->addAction("🗑️ 删除记录");
+    QAction *refreshAction = dbToolBar->addAction("🔄 刷新");
+    QAction *saveAction = dbToolBar->addAction("💾 保存更改");
+
+    connect(addAction, &QAction::triggered, this, &MainWindow::onAddRecord);
+    connect(deleteAction, &QAction::triggered, this, &MainWindow::onDeleteRecord);
+    connect(refreshAction, &QAction::triggered, this, &MainWindow::onRefreshTable);
+    connect(saveAction, &QAction::triggered, this, &MainWindow::onSaveChanges);
+}
+
+void MainWindow::onAddRecord()
+{
+    if (!m_tableModel) return;
+
+    int row = m_tableModel->rowCount();
+    if (m_tableModel->insertRow(row)) {
+        // 设置默认值
+        QModelIndex index = m_tableModel->index(row, m_tableModel->fieldIndex("name"));
+        m_tableModel->setData(index, "新波形_" + QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss"));
+
+        qDebug() << "新记录已添加，请填写详细信息";
+    }
+}
+
+void MainWindow::onDeleteRecord()
+{
+    if (!m_tableModel || !m_tableView) return;
+
+    QModelIndexList selected = m_tableView->selectionModel()->selectedRows();
+    if (selected.isEmpty()) {
+        QMessageBox::information(this, "提示", "请先选择要删除的记录");
+        return;
     }
 
-    // 自动调整列宽
-    m_tableView->resizeColumnsToContents();
+    int result = QMessageBox::question(this, "确认删除",
+                                       "确定要删除选中的记录吗？",
+                                       QMessageBox::Yes | QMessageBox::No);
+
+    if (result == QMessageBox::Yes) {
+        foreach (QModelIndex index, selected) {
+            m_tableModel->removeRow(index.row());
+        }
+    }
+}
+
+void MainWindow::onRefreshTable()
+{
+    refreshTableView();
+}
+
+void MainWindow::onSaveChanges()
+{
+    if (!m_tableModel) return;
+
+    // 开始事务处理[7](@ref)
+    m_tableModel->database().transaction();
+    if (m_tableModel->submitAll()) {
+        m_tableModel->database().commit();
+        statusBar()->showMessage("更改已保存到数据库", 3000);
+    } else {
+        m_tableModel->database().rollback();
+        QMessageBox::critical(this, "错误",
+                              "保存失败: " + m_tableModel->lastError().text());
+    }
+}
+bool WaveformDrawer::saveWaveformToFile(const QString& filePath, const QVector<int>& data)
+{
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        qWarning() << "无法打开文件:" << filePath << "错误:" << file.errorString();
+        return false;
+    }
+
+    QTextStream out(&file);
+    out.setEncoding(QStringConverter::Utf8);
+
+    // 写入文件头信息
+    out << "# 波形数据文件\n";
+    out << "# 生成时间: " << QDateTime::currentDateTime().toString() << "\n";
+    out << "# 数据点数: " << data.size() << "\n";
+    out << "# 数据格式: 十进制整数\n";
+    out << "=====================\n";
+
+    // 写入数据
+    for (int i = 0; i < data.size(); ++i) {
+        out << data[i];
+        if (i < data.size() - 1) {
+            out << ",";
+        }
+
+        // 每10个数据换行
+        if ((i + 1) % 10 == 0) {
+            out << "\n";
+        }
+    }
+
+    file.close();
+    return true;
 }

@@ -103,12 +103,18 @@ int DBManager::saveWaveformRecord(const QJsonObject& record)
         return -1;
     }
 
-    // 验证必要字段
-    if (!record.contains("name") || !record.contains("file_path")) {
-        m_lastError = "缺少必要字段: name 或 file_path";
+    // 🔴 修复：使用Qt6的正确方式获取JSON值
+    if (!record.contains("name")) {
+        m_lastError = "缺少必要字段: name";
         return -1;
     }
 
+    if (!record.contains("file_path")) {
+        m_lastError = "缺少必要字段: file_path";
+        return -1;
+    }
+
+    QString name = record.value("name").toString();
     QString filePath = record.value("file_path").toString();
 
     // 1. 先检查 file_path 是否已存在
@@ -117,7 +123,6 @@ int DBManager::saveWaveformRecord(const QJsonObject& record)
     checkQuery.addBindValue(filePath);
 
     if (checkQuery.exec() && checkQuery.next()) {
-        // 文件已存在，返回现有ID
         int existingId = checkQuery.value(0).toInt();
         qDebug() << "⚠️ 文件已存在，返回现有ID:" << existingId;
         return existingId;
@@ -131,28 +136,15 @@ int DBManager::saveWaveformRecord(const QJsonObject& record)
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         );
 
-    // 🔴 使用您现有的安全获取JSON值的方法
-    query.addBindValue(record.value("name").toString());
-
-    QJsonValue descVal = record.value("description");
-    query.addBindValue(descVal.isUndefined() ? "" : descVal.toString());
-
-    query.addBindValue(filePath);
-
-    QJsonValue hashVal = record.value("file_hash");
-    query.addBindValue(hashVal.isUndefined() ? "" : hashVal.toString());
-
-    QJsonValue pointCountVal = record.value("point_count");
-    query.addBindValue(pointCountVal.isUndefined() ? 0 : pointCountVal.toInt());
-
-    QJsonValue bitWidthVal = record.value("bit_width");
-    query.addBindValue(bitWidthVal.isUndefined() ? 16 : bitWidthVal.toInt());
-
-    QJsonValue curveModeVal = record.value("curve_mode");
-    query.addBindValue(curveModeVal.isUndefined() ? "smooth" : curveModeVal.toString());
-
-    QJsonValue controlPointsVal = record.value("control_points");
-    query.addBindValue(controlPointsVal.isUndefined() ? 0 : controlPointsVal.toInt());
+    // 🔴 关键修复：使用Qt6的正确方式
+    query.addBindValue(name);  // name
+    query.addBindValue(record.value("description").toString(""));  // description
+    query.addBindValue(filePath);  // file_path
+    query.addBindValue(record.value("file_hash").toString(""));  // file_hash
+    query.addBindValue(record.value("point_count").toInt(0));  // point_count
+    query.addBindValue(record.value("bit_width").toInt(16));  // bit_width
+    query.addBindValue(record.value("curve_mode").toString("smooth"));  // curve_mode
+    query.addBindValue(record.value("control_points").toInt(0));  // control_points
 
     if (!query.exec()) {
         m_lastError = query.lastError().text();
@@ -164,7 +156,6 @@ int DBManager::saveWaveformRecord(const QJsonObject& record)
     qDebug() << "✅ 保存波形记录成功，ID:" << id;
     return id;
 }
-
 QJsonObject DBManager::getWaveformRecord(int id)
 {
     QJsonObject result;
