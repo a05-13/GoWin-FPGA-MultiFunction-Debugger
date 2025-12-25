@@ -10,6 +10,13 @@
 #include <QApplication>
 #include <QScreen>
 #include <QDebug>
+#include <QFile>
+#include <QTextStream>
+#include <QDebug>
+#include <QJsonObject>
+#include <QJsonValue>
+
+
 
 WaveformPreviewTooltip::WaveformPreviewTooltip(QWidget *parent)
     : QWidget(parent)
@@ -120,6 +127,7 @@ void WaveformPreviewTooltip::hideTooltip()
     m_hideTimer->start(300); // 300ms后隐藏，避免闪烁
 }
 
+// waveformpreviewtooltip.cpp
 void WaveformPreviewTooltip::paintEvent(QPaintEvent *event)
 {
     Q_UNUSED(event);
@@ -150,34 +158,47 @@ void WaveformPreviewTooltip::paintEvent(QPaintEvent *event)
         }
 
         // 绘制波形
-        if (!m_previewData.isEmpty()) {
-            canvasPainter.setPen(QPen(QColor(0, 120, 215), 2));
+        canvasPainter.setPen(QPen(QColor(0, 120, 215), 2));
 
-            int width = pixmap.width();
-            int height = pixmap.height();
+        int width = pixmap.width();
+        int height = pixmap.height();
 
-            // 找到数据范围
-            int minVal = *std::min_element(m_previewData.begin(), m_previewData.end());
-            int maxVal = *std::max_element(m_previewData.begin(), m_previewData.end());
-            if (maxVal == minVal) maxVal = minVal + 1;
+        // 找到数据范围
+        int minVal = *std::min_element(m_previewData.begin(), m_previewData.end());
+        int maxVal = *std::max_element(m_previewData.begin(), m_previewData.end());
+        if (maxVal == minVal) maxVal = minVal + 1;
 
-            // 绘制波形线
-            double xStep = static_cast<double>(width) / (m_previewData.size() - 1);
-            QPainterPath path;
+        // 🔴 关键修复：添加垂直边距
+        double verticalMarginRatio = 0.1;  // 10%的垂直边距
+        double verticalEffectiveHeight = height * (1.0 - 2 * verticalMarginRatio);
+        double verticalTopMargin = height * verticalMarginRatio;
 
-            for (int i = 0; i < m_previewData.size(); ++i) {
-                double x = i * xStep;
-                double y = height - ((m_previewData[i] - minVal) / static_cast<double>(maxVal - minVal)) * height;
+        // 🔴 关键修复：添加水平边距（可选）
+        double horizontalMarginRatio = 0.05;  // 5%的水平边距
+        double horizontalEffectiveWidth = width * (1.0 - 2 * horizontalMarginRatio);
+        double horizontalLeftMargin = width * horizontalMarginRatio;
+        double xStep = horizontalEffectiveWidth / (m_previewData.size() - 1);
 
-                if (i == 0) {
-                    path.moveTo(x, y);
-                } else {
-                    path.lineTo(x, y);
-                }
+        QPainterPath path;
+
+        for (int i = 0; i < m_previewData.size(); ++i) {
+            // 计算X坐标（添加水平边距）
+            double x = horizontalLeftMargin + i * xStep;
+
+            // 🔴 修复Y坐标计算：添加垂直边距
+            double normalizedY = (m_previewData[i] - minVal) / static_cast<double>(maxVal - minVal);
+            double y = height - (normalizedY * verticalEffectiveHeight + verticalTopMargin);
+
+            if (i == 0) {
+                path.moveTo(x, y);
+            } else {
+                path.lineTo(x, y);
             }
 
-            canvasPainter.drawPath(path);
+
         }
+
+        canvasPainter.drawPath(path);
 
         // 显示到画布
         QLabel *canvasLabel = m_previewCanvas->findChild<QLabel*>("canvasLabel");
@@ -194,6 +215,8 @@ void WaveformPreviewTooltip::paintEvent(QPaintEvent *event)
     }
 }
 
+// waveformpreviewtooltip.cpp
+// waveformpreviewtooltip.cpp 中的 loadPreviewData 函数
 void WaveformPreviewTooltip::loadPreviewData(int recordId)
 {
     DBManager *dbManager = DBManager::instance();
@@ -202,48 +225,101 @@ void WaveformPreviewTooltip::loadPreviewData(int recordId)
         return;
     }
 
-    // 获取波形记录
+    // 🔴 修复：正确调用函数，返回 QJsonObject
     QJsonObject record = dbManager->getWaveformRecordById(recordId);
+
     if (record.isEmpty()) {
         setRecordInfo("记录不存在", 0, 0, "");
         return;
     }
+    // 打印所有字段
+    qDebug() << "=== 数据库记录内容 ===";
+    for (auto it = record.begin(); it != record.end(); ++it) {
+        qDebug() << it.key() << ":" << it.value();
+    }
+    qDebug() << "=====================";
+    // 从 QJsonObject 中获取数据
+    QString name = record.value("name").toString();
+    QString pointCountStr = record.value("point_count").toString();
+    int pointCount=pointCountStr.toInt();
+    QString bitWidthStr = record.value("bit_width").toString();
+    int bitWidth=bitWidthStr.toInt();
+    QString modeStr = record.value("curve_mode").toString("smooth");
+    QString filePath = record.value("file_path").toString();
 
+    QString mode = (modeStr == "smooth") ? "平滑" : "折线";
 
-    QString name = record["name"].toString();
-    int pointCount = record["point_count"].toInt();
-    int bitWidth = record["bit_width"].toInt();
-    QString mode = record["curve_mode"].toString() == "smooth" ? "平滑" : "折线";
+    qDebug() << "加载波形数据 - 名称:" << name
+             << "点数:" << pointCount
+             << "文件路径:" << filePath;
 
     setRecordInfo(name, pointCount, bitWidth, mode);
     m_titleLabel->setText(QString("波形预览 - %1").arg(name));
 
-    // 这里应该从数据库或文件加载实际数据
-    // 为演示目的，生成模拟数据
-    QVector<int> previewData;
-    int maxPoints = 100; // 预览最大点数
+    // 从文件读取波形数据
+    QVector<int> previewData = loadWaveformDataFromFile(filePath, qMin(10000, pointCount));
 
-    // 生成正弦波作为预览数据
-    for (int i = 0; i < maxPoints; ++i) {
-        double value = sin(i * 2 * M_PI / maxPoints) * 1000 + 1000;
-        previewData.append(static_cast<int>(value));
+    if (previewData.isEmpty()) {
+        qDebug() << "从文件读取数据失败，使用模拟数据:" << filePath;
+        // 生成模拟预览数据
+        for (int i = 0; i < qMin(100, pointCount); ++i) {
+            double value = sin(i * 2 * M_PI / 100.0) * 1000 + 1000;
+            previewData.append(static_cast<int>(value));
+        }
     }
 
-    setPreviewData(previewData, QString("波形预览 - %1").arg(name));
+    setPreviewData(previewData);
 }
 
-QVector<int> WaveformPreviewTooltip::generatePreviewWaveform(const QVector<int> &fullData, int maxPoints)
+QVector<int> WaveformPreviewTooltip::loadWaveformDataFromFile(const QString& filePath, int maxPoints)
+{
+    QVector<int> data;
+
+    if (filePath.isEmpty()) {
+        qDebug() << "文件路径为空";
+        return data;
+    }
+
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        qDebug() << "无法打开文件:" << filePath << "错误:" << file.errorString();
+        return data;
+    }
+
+    QTextStream in(&file);
+    QString content = in.readAll();
+    file.close();
+
+    // 处理逗号分隔的数据格式
+    QStringList numberStrings = content.split(',', Qt::SkipEmptyParts);
+
+    for (int i = 0; i < qMin(numberStrings.size(), maxPoints); ++i) {
+        bool ok = false;
+        int value = numberStrings[i].trimmed().toInt(&ok);
+        if (ok) {
+            data.append(value);
+        }
+    }
+
+    qDebug() << "从" << filePath << "加载了" << data.size() << "个数据点";
+    return data;
+}
+
+
+QVector<int> WaveformPreviewTooltip::generatePreviewWaveform(const QVector<int>& fullData, int maxPoints)
 {
     if (fullData.size() <= maxPoints) {
         return fullData;
     }
 
     QVector<int> previewData;
-    int step = fullData.size() / maxPoints;
+    double step = static_cast<double>(fullData.size()) / maxPoints;
 
-    for (int i = 0; i < fullData.size(); i += step) {
-        if (previewData.size() >= maxPoints) break;
-        previewData.append(fullData[i]);
+    for (int i = 0; i < maxPoints; ++i) {
+        int index = static_cast<int>(i * step);
+        if (index < fullData.size()) {
+            previewData.append(fullData[index]);
+        }
     }
 
     return previewData;

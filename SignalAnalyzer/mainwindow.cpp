@@ -4,6 +4,7 @@
 #include "udpanalyzer.h"
 #include "serialanalyzer.h"
 #include "databaseviewer.h"
+#include "dbmanager.h"
 
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -19,6 +20,7 @@
 #include <QToolBar>
 #include <QAction>
 #include <QFile>
+void generateBatchWaveforms(int count = 10);
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -274,6 +276,20 @@ void MainWindow::onSaveChanges()
         QMessageBox::critical(this, "错误", "保存失败: " + m_tableModel->lastError().text());
     }
 }
+
+void MainWindow::generateTestWaveforms()
+{
+    qDebug() << "开始生成测试波形数据...";
+
+    // 方案1：将函数声明为全局函数
+    // 在mainwindow.cpp顶部添加声明
+    // extern void generateBatchWaveforms(int count);
+
+    ::generateBatchWaveforms(20);  // 添加全局作用域限定符::
+
+    QMessageBox::information(this, "完成", "测试波形数据生成完成！");
+}
+
 
 MainWindow::~MainWindow()
 {

@@ -21,7 +21,7 @@ public:
     int saveWaveformRecord(const QJsonObject& record);
     bool updateWaveformRecord(int id, const QJsonObject& updates);
     bool deleteWaveformRecord(int id, bool softDelete = true);
-    QJsonObject getWaveformRecord(int id);
+    QJsonObject getWaveformRecord(int recordId);
     QJsonObject getWaveformRecordById(int recordId);
     QVector<QJsonObject> searchWaveformRecords(const QString& keyword,
                                                const QString& tag = "",

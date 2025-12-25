@@ -44,6 +44,8 @@ private slots:
     void onUDPSignalReceived(const QByteArray& data);
     void onSerialDataReceived(const QByteArray& data);
 
+    void generateTestWaveforms();
+
 private:
     void setupUI();
     void setupConnections();

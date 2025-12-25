@@ -4,7 +4,7 @@
 
 #include <QWidget>
 #include <QVector>
-
+#include <QFile>
 class QLabel;
 class QTimer;
 
@@ -32,7 +32,7 @@ private slots:
 private:
     void setupUI();
     QVector<int> generatePreviewWaveform(const QVector<int> &fullData, int maxPoints = 100);
-
+    QVector<int> loadWaveformDataFromFile(const QString& filePath, int maxPoints = 100);
     QLabel *m_titleLabel;
     QWidget *m_previewCanvas;
     QLabel *m_infoLabel;

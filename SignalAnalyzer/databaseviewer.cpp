@@ -20,12 +20,12 @@ DatabaseViewer::DatabaseViewer(QWidget *parent)
     , m_model(new QSqlTableModel(this))
     , m_tableView(new QTableView(this))
     , m_searchEdit(new QLineEdit(this))
-    , m_refreshBtn(new QPushButton("刷新", this))
-    , m_addBtn(new QPushButton("添加", this))
-    , m_deleteBtn(new QPushButton("删除", this))
-    , m_editBtn(new QPushButton("编辑", this))
-    , m_saveBtn(new QPushButton("保存", this))
-    , m_revertBtn(new QPushButton("撤销", this))
+    , m_refreshBtn(new QPushButton("🔄 刷新", this))
+    , m_addBtn(new QPushButton("➕ 添加", this))
+    , m_deleteBtn(new QPushButton("🗑️ 删除", this))
+    , m_editBtn(new QPushButton("✏️ 编辑", this))
+    , m_saveBtn(new QPushButton("💾 保存", this))
+    , m_revertBtn(new QPushButton("↩️ 撤销", this))
     , m_previewTooltip(nullptr)
     , m_hoverTimer(nullptr)
     , m_lastHoveredRecordId(-1)
@@ -129,10 +129,13 @@ void DatabaseViewer::refresh()
     // 设置列头显示名称
     m_model->setHeaderData(m_model->fieldIndex("id"), Qt::Horizontal, "ID");
     m_model->setHeaderData(m_model->fieldIndex("name"), Qt::Horizontal, "波形名称");
-    m_model->setHeaderData(m_model->fieldIndex("description"), Qt::Horizontal, "描述");
-    m_model->setHeaderData(m_model->fieldIndex("point_count"), Qt::Horizontal, "点数");
+    m_model->setHeaderData(m_model->fieldIndex("curve_mode"), Qt::Horizontal, "模式");
     m_model->setHeaderData(m_model->fieldIndex("bit_width"), Qt::Horizontal, "位宽");
-    m_model->setHeaderData(m_model->fieldIndex("curve_mode"), Qt::Horizontal, "曲线模式");
+    m_model->setHeaderData(m_model->fieldIndex("point_count"), Qt::Horizontal, "点数");
+    m_model->setHeaderData(m_model->fieldIndex("description"), Qt::Horizontal, "描述");
+    m_model->setHeaderData(m_model->fieldIndex("file_path"), Qt::Horizontal, "文件路径");
+    m_model->setHeaderData(m_model->fieldIndex("file_hash"), Qt::Horizontal, "哈希值");
+    m_model->setHeaderData(m_model->fieldIndex("control_points"), Qt::Horizontal, "控制点");
     m_model->setHeaderData(m_model->fieldIndex("created_at"), Qt::Horizontal, "创建时间");
 
     m_model->setSort(m_model->fieldIndex("id"), Qt::DescendingOrder);
@@ -142,8 +145,24 @@ void DatabaseViewer::refresh()
         return;
     }
 
+    // 按新顺序设置列显示
+    m_tableView->setColumnHidden(m_model->fieldIndex("file_hash"), true);  // 隐藏哈希列
+    m_tableView->setColumnHidden(m_model->fieldIndex("control_points"), true);  // 隐藏控制点列
+
+    // 调整列宽
     m_tableView->resizeColumnsToContents();
-    qDebug() << "数据库记录加载完成，共" << m_model->rowCount() << "条记录";
+
+    // 特别设置某些列的宽度
+    m_tableView->setColumnWidth(m_model->fieldIndex("name"), 150);
+    m_tableView->setColumnWidth(m_model->fieldIndex("description"), 200);
+    m_tableView->setColumnWidth(m_model->fieldIndex("file_path"), 300);
+    m_tableView->setColumnWidth(m_model->fieldIndex("curve_mode"), 60);
+    m_tableView->setColumnWidth(m_model->fieldIndex("bit_width"), 50);
+    m_tableView->setColumnWidth(m_model->fieldIndex("point_count"), 60);
+
+    int rowCount = m_model->rowCount();
+    qDebug() << "数据库记录加载完成，共" << rowCount << "条记录";
+
 }
 
 void DatabaseViewer::onSaveSuccess()

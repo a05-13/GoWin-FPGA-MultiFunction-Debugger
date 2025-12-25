@@ -57,7 +57,7 @@ QJsonObject WaveformManager::getWaveformById(int id)
 
     DBManager* db = DBManager::instance();
     if (db) {
-        result = db->getWaveformRecord(id);
+        result = db->getWaveformRecordById(id);
     }
 
     return result;
