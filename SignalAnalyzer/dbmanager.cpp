@@ -313,3 +313,37 @@ QJsonObject DBManager::getStatistics() const
     // 暂时返回空对象
     return stats;
 }
+QJsonObject DBManager::getWaveformRecordById(int recordId)
+{
+    QJsonObject record;
+
+    if (!m_db.isOpen()) {
+        m_lastError = "数据库未连接";
+        return record;
+    }
+
+    QSqlQuery query(m_db);
+    query.prepare("SELECT id, name, description, file_path, point_count, bit_width, curve_mode, created_at "
+                  "FROM waveform_records WHERE id = ?");
+    query.addBindValue(recordId);
+
+    if (query.exec() && query.next()) {
+        QSqlRecord sqlRecord = query.record();
+        for (int i = 0; i < sqlRecord.count(); ++i) {
+            QString fieldName = sqlRecord.fieldName(i);
+            QVariant value = query.value(i);
+
+            if (value.typeId() == QMetaType::QString) {
+                record[fieldName] = value.toString();
+            } else if (value.typeId() == QMetaType::Int) {
+                record[fieldName] = value.toInt();
+            } else if (value.typeId() == QMetaType::Double) {
+                record[fieldName] = value.toDouble();
+            } else {
+                record[fieldName] = value.toString();
+            }
+        }
+    }
+
+    return record;
+}

@@ -1,6 +1,7 @@
 // databaseviewer.cpp
 #include "databaseviewer.h"
 #include "dbmanager.h"
+#include "waveformpreviewtooltip.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QTableView>
@@ -10,27 +11,35 @@
 #include <QMessageBox>
 #include <QDebug>
 #include <QInputDialog>
+#include <QMouseEvent>
+#include <QTimer>
+#include <QDateTime>
 
 DatabaseViewer::DatabaseViewer(QWidget *parent)
     : QWidget(parent)
     , m_model(new QSqlTableModel(this))
     , m_tableView(new QTableView(this))
     , m_searchEdit(new QLineEdit(this))
-    , m_refreshBtn(new QPushButton("🔄 刷新", this))
-    , m_addBtn(new QPushButton("➕ 添加", this))
-    , m_deleteBtn(new QPushButton("🗑️ 删除", this))
-    , m_editBtn(new QPushButton("✏️ 编辑", this))
-    , m_saveBtn(new QPushButton("💾 保存", this))
-    , m_revertBtn(new QPushButton("↩️ 撤销", this))
+    , m_refreshBtn(new QPushButton("刷新", this))
+    , m_addBtn(new QPushButton("添加", this))
+    , m_deleteBtn(new QPushButton("删除", this))
+    , m_editBtn(new QPushButton("编辑", this))
+    , m_saveBtn(new QPushButton("保存", this))
+    , m_revertBtn(new QPushButton("撤销", this))
+    , m_previewTooltip(nullptr)
+    , m_hoverTimer(nullptr)
+    , m_lastHoveredRecordId(-1)
 {
     setupUI();
     setupConnections();
     refresh();
+    setupHoverPreview();
 }
 
 DatabaseViewer::~DatabaseViewer()
 {
-    // 自动清理 Qt 对象
+    delete m_previewTooltip;
+    delete m_hoverTimer;
 }
 
 void DatabaseViewer::setupUI()
@@ -39,9 +48,7 @@ void DatabaseViewer::setupUI()
 
     // 顶部工具栏
     QHBoxLayout *toolbarLayout = new QHBoxLayout();
-    m_searchEdit->setPlaceholderText("搜索波形名称或描述...");
-    m_searchEdit->setClearButtonEnabled(true);
-    m_searchEdit->setFixedWidth(200);
+    m_searchEdit->setPlaceholderText("搜索波形...");
 
     toolbarLayout->addWidget(m_searchEdit);
     toolbarLayout->addWidget(m_refreshBtn);
@@ -52,16 +59,11 @@ void DatabaseViewer::setupUI()
     toolbarLayout->addWidget(m_revertBtn);
     toolbarLayout->addStretch();
 
-    // 表格设置
+    // 表格视图
     m_tableView->setModel(m_model);
     m_tableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tableView->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_tableView->setAlternatingRowColors(true);
-    m_tableView->setSortingEnabled(true);
-
-    // 设置列宽策略
     m_tableView->horizontalHeader()->setStretchLastSection(true);
-    m_tableView->setContextMenuPolicy(Qt::CustomContextMenu);
 
     mainLayout->addLayout(toolbarLayout);
     mainLayout->addWidget(m_tableView);
@@ -80,10 +82,47 @@ void DatabaseViewer::setupConnections()
     connect(m_searchEdit, &QLineEdit::textChanged, this, &DatabaseViewer::onSearchTextChanged);
     connect(m_tableView, &QTableView::doubleClicked, this, &DatabaseViewer::onRowDoubleClicked);
 }
+// databaseviewer.cpp
+void DatabaseViewer::onTableHover(const QPoint& pos)
+{
+    if (!m_tableView) {
+        return;  // 表格视图未初始化
+    }
 
+    // 获取鼠标位置对应的模型索引
+    QModelIndex index = m_tableView->indexAt(pos);
+
+    if (index.isValid()) {
+        // 获取记录ID（假设ID在第一列）
+        QModelIndex idIndex = index.model()->index(index.row(), 0);
+        int recordId = index.model()->data(idIndex).toInt();
+
+        // 如果上次悬停的不是同一条记录
+        if (recordId != m_lastHoveredRecordId) {
+            m_lastHoveredRecordId = recordId;
+
+            // 启动定时器，延迟显示预览
+            if (m_hoverTimer) {
+                m_hoverTimer->start(300);  // 300ms延迟
+            }
+
+            qDebug() << "悬停在记录ID:" << recordId;
+        }
+    } else {
+        // 鼠标不在有效行上，停止定时器并隐藏预览
+        if (m_hoverTimer) {
+            m_hoverTimer->stop();
+        }
+
+        if (m_previewTooltip && m_previewTooltip->isVisible()) {
+            m_previewTooltip->hide();
+        }
+
+        m_lastHoveredRecordId = -1;
+    }
+}
 void DatabaseViewer::refresh()
 {
-    // 设置模型
     m_model->setTable("waveform_records");
     m_model->setEditStrategy(QSqlTableModel::OnManualSubmit);
 
@@ -96,66 +135,46 @@ void DatabaseViewer::refresh()
     m_model->setHeaderData(m_model->fieldIndex("curve_mode"), Qt::Horizontal, "曲线模式");
     m_model->setHeaderData(m_model->fieldIndex("created_at"), Qt::Horizontal, "创建时间");
 
-    // 默认按ID降序排列
     m_model->setSort(m_model->fieldIndex("id"), Qt::DescendingOrder);
 
-    // 执行查询
     if (!m_model->select()) {
         QMessageBox::critical(this, "错误", "无法加载数据库记录:\n" + m_model->lastError().text());
         return;
     }
 
-    // 自动调整列宽
     m_tableView->resizeColumnsToContents();
-
-    int rowCount = m_model->rowCount();
-    qDebug() << "数据库记录加载完成，共" << rowCount << "条记录";
+    qDebug() << "数据库记录加载完成，共" << m_model->rowCount() << "条记录";
 }
 
 void DatabaseViewer::onSaveSuccess()
 {
-    // 当波形保存成功时调用
     refresh();
     QMessageBox::information(this, "刷新", "数据库已刷新");
 }
 
 void DatabaseViewer::onAddClicked()
 {
-    // 获取新波形名称
     QString name = QInputDialog::getText(this, "添加新波形", "请输入波形名称:",
                                          QLineEdit::Normal,
                                          QString("新波形_%1").arg(QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss")));
 
     if (name.isEmpty()) {
-        return; // 用户取消
+        return;
     }
 
-    // 插入新行
     int row = m_model->rowCount();
     m_model->insertRow(row);
 
-    // 设置默认值
-    QModelIndex nameIndex = m_model->index(row, m_model->fieldIndex("name"));
-    m_model->setData(nameIndex, name);
+    m_model->setData(m_model->index(row, m_model->fieldIndex("name")), name);
+    m_model->setData(m_model->index(row, m_model->fieldIndex("created_at")), QDateTime::currentDateTime().toString(Qt::ISODate));
+    m_model->setData(m_model->index(row, m_model->fieldIndex("point_count")), 0);
+    m_model->setData(m_model->index(row, m_model->fieldIndex("bit_width")), 16);
+    m_model->setData(m_model->index(row, m_model->fieldIndex("curve_mode")), "smooth");
 
-    QModelIndex timeIndex = m_model->index(row, m_model->fieldIndex("created_at"));
-    m_model->setData(timeIndex, QDateTime::currentDateTime().toString(Qt::ISODate));
-
-    QModelIndex pointsIndex = m_model->index(row, m_model->fieldIndex("point_count"));
-    m_model->setData(pointsIndex, 0);
-
-    QModelIndex widthIndex = m_model->index(row, m_model->fieldIndex("bit_width"));
-    m_model->setData(widthIndex, 16);
-
-    QModelIndex modeIndex = m_model->index(row, m_model->fieldIndex("curve_mode"));
-    m_model->setData(modeIndex, "smooth");
-
-    // 滚动到新行
     m_tableView->scrollToBottom();
     m_tableView->selectRow(row);
 
-    QMessageBox::information(this, "提示",
-                             "已添加新记录，请填写详细信息后点击保存按钮");
+    QMessageBox::information(this, "提示", "已添加新记录，请填写详细信息后点击保存按钮");
 }
 
 void DatabaseViewer::onDeleteClicked()
@@ -177,7 +196,6 @@ void DatabaseViewer::onDeleteClicked()
     if (reply == QMessageBox::Yes) {
         m_model->removeRow(row);
 
-        // 立即提交删除操作
         if (m_model->submitAll()) {
             QMessageBox::information(this, "成功", "记录已删除");
             refresh();
@@ -196,7 +214,6 @@ void DatabaseViewer::onEditClicked()
         return;
     }
 
-    int row = selected.first().row();
     m_tableView->edit(selected.first());
 }
 
@@ -205,7 +222,6 @@ void DatabaseViewer::onSearchTextChanged(const QString& text)
     if (text.isEmpty()) {
         m_model->setFilter("");
     } else {
-        // 在名称和描述中搜索
         QString filter = QString("name LIKE '%%1%' OR description LIKE '%%1%'").arg(text);
         m_model->setFilter(filter);
     }
@@ -216,13 +232,11 @@ void DatabaseViewer::onSearchTextChanged(const QString& text)
 
 void DatabaseViewer::onRowDoubleClicked(const QModelIndex &index)
 {
-    int row = index.row();
-    showRecordDetails(row);
+    showRecordDetails(index.row());
 }
 
 void DatabaseViewer::onSaveChanges()
 {
-    // 开始事务
     m_model->database().transaction();
 
     if (m_model->submitAll()) {
@@ -230,8 +244,7 @@ void DatabaseViewer::onSaveChanges()
         QMessageBox::information(this, "成功", "所有更改已保存到数据库");
     } else {
         m_model->database().rollback();
-        QMessageBox::critical(this, "错误",
-                              "保存失败:\n" + m_model->lastError().text());
+        QMessageBox::critical(this, "错误", "保存失败:\n" + m_model->lastError().text());
     }
 }
 
@@ -248,11 +261,8 @@ void DatabaseViewer::showRecordDetails(int row)
         return;
     }
 
-    QString details = QString("波形详情:\n\n");
-
-    // 获取各字段值
-    QStringList fields = {"id", "name", "description", "point_count",
-                          "bit_width", "curve_mode", "created_at"};
+    QString details = "波形详情:\n\n";
+    QStringList fields = {"id", "name", "description", "point_count", "bit_width", "curve_mode", "created_at"};
 
     for (const QString& field : fields) {
         int col = m_model->fieldIndex(field);
@@ -264,4 +274,71 @@ void DatabaseViewer::showRecordDetails(int row)
     }
 
     QMessageBox::information(this, "记录详情", details);
+}
+
+void DatabaseViewer::setupHoverPreview()
+{
+    m_previewTooltip = new WaveformPreviewTooltip(this);
+
+    m_hoverTimer = new QTimer(this);
+    m_hoverTimer->setSingleShot(true);
+    m_hoverTimer->setInterval(300);
+
+    connect(m_hoverTimer, &QTimer::timeout, this, [this]() {
+        if (m_lastHoveredRecordId != -1 && m_previewTooltip) {
+            QPoint globalPos = QCursor::pos();
+            m_previewTooltip->showTooltip(globalPos, m_lastHoveredRecordId);
+        }
+    });
+
+    m_tableView->setMouseTracking(true);
+    m_tableView->viewport()->installEventFilter(this);
+}
+
+bool DatabaseViewer::eventFilter(QObject *obj, QEvent *event)
+{
+    if (obj == m_tableView->viewport()) {
+        QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+
+        switch (event->type()) {
+        case QEvent::MouseMove: {
+            QModelIndex index = m_tableView->indexAt(mouseEvent->pos());
+            if (index.isValid()) {
+                QModelIndex idIndex = index.model()->index(index.row(), 0);
+                int recordId = index.model()->data(idIndex).toInt();
+
+                if (recordId != m_lastHoveredRecordId) {
+                    m_lastHoveredRecordId = recordId;
+                    m_hoverTimer->start();
+                }
+            } else {
+                m_hoverTimer->stop();
+                if (m_previewTooltip) {
+                    m_previewTooltip->hideTooltip();
+                }
+                m_lastHoveredRecordId = -1;
+            }
+            break;
+        }
+        case QEvent::Leave: {
+            m_hoverTimer->stop();
+            if (m_previewTooltip) {
+                m_previewTooltip->hideTooltip();
+            }
+            m_lastHoveredRecordId = -1;
+            break;
+        }
+        default:
+            break;
+        }
+    }
+
+    return QWidget::eventFilter(obj, event);
+}
+
+void DatabaseViewer::hidePreviewTooltip()
+{
+    if (m_previewTooltip) {
+        m_previewTooltip->hideTooltip();
+    }
 }

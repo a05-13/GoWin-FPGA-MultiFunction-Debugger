@@ -24,6 +24,7 @@ set(SOURCES
     dbmanager.cpp
     waveformmanager.cpp
     databaseviewer.cpp
+    waveformpreviewtooltip.cpp
 )
 
 set(HEADERS
@@ -34,6 +35,7 @@ set(HEADERS
     dbmanager.h
     waveformmanager.h
     databaseviewer.h
+    waveformpreviewtooltip.h
 )
 
 set(FORMS
@@ -43,7 +45,9 @@ set(FORMS
 
 add_executable(SignalAnalyzer ${SOURCES} ${HEADERS} ${FORMS}
     databaseviewer.h
-    databaseviewer.cpp)
+    databaseviewer.cpp
+    waveformpreviewtooltip.cpp
+    waveformpreviewtooltip.h)
 
 target_link_libraries(SignalAnalyzer
     Qt6::Core
