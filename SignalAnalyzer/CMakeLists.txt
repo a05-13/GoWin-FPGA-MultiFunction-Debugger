@@ -47,7 +47,11 @@ add_executable(SignalAnalyzer ${SOURCES} ${HEADERS} ${FORMS}
     databaseviewer.h
     databaseviewer.cpp
     waveformpreviewtooltip.cpp
-    waveformpreviewtooltip.h)
+    waveformpreviewtooltip.h
+
+
+
+)
 
 target_link_libraries(SignalAnalyzer
     Qt6::Core
