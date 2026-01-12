@@ -121,6 +121,7 @@ void DatabaseViewer::onTableHover(const QPoint& pos)
         m_lastHoveredRecordId = -1;
     }
 }
+//读取数据库->界面
 void DatabaseViewer::refresh()
 {
     m_model->setTable("waveform_records");
